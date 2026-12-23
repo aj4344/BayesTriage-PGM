@@ -1,0 +1,242 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[letterpaper,margin=0.72in,columnsep=0.25in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,booktabs,graphicx,microtype}
+\usepackage{xcolor}
+\usepackage[round]{natbib}
+\usepackage[colorlinks,allcolors=blue!55!black]{hyperref}
+
+\graphicspath{{../figures/}}
+\setlength{\textfloatsep}{8pt plus 2pt}\setlength{\floatsep}{8pt plus 2pt}\setlength{\dbltextfloatsep}{9pt plus 2pt}
+\setlength{\abovecaptionskip}{3pt}\setlength{\belowcaptionskip}{0pt}
+\renewcommand{\topfraction}{.95}\renewcommand{\dbltopfraction}{.95}\renewcommand{\textfraction}{.04}
+\renewcommand{\floatpagefraction}{.9}\renewcommand{\dblfloatpagefraction}{.9}\setcounter{dbltopnumber}{3}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{-1.6ex plus -.4ex}{.7ex}{\normalfont\large\bfseries\raggedright}}
+\renewcommand\paragraph{\@startsection{paragraph}{4}{\z@}{.7ex plus .3ex}{-.7em}{\normalfont\normalsize\bfseries}}
+\makeatother
+\newtheorem{theorem}{Theorem}\newtheorem{proposition}[theorem]{Proposition}
+\DeclareMathOperator{\KL}{KL}\DeclareMathOperator{\Var}{Var}\DeclareMathOperator*{\argmax}{arg\,max}
+\newcommand{\E}{\mathbb{E}}\newcommand{\obs}{S_{\mathrm{obs}}}
+% Every number comes from results/summary.json. An unknown key stops the build.
+\input{generated/macros.tex}
+\newcommand{\res}[1]{\ifcsname res@#1\endcsname\csname res@#1\endcsname\else\errmessage{unknown result key: #1}\fi}
+
+\title{\vspace{-2.2em}\Large\textbf{Information-Theoretic Questioning with Exact and Variational Inference\\
+and Conformal Risk Control for Simulated Triage}}
+\author{BayesTriage-PGM Technical Report}
+\date{\vspace{-1em}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent A triage interviewer has a few questions in which to decide how urgently a patient needs care. We model the interview as
+inference in a 36-node Bayesian network and choose each question by expected information gain (EIG). We compare exact
+inference with mean-field and structured variational inference, and wrap the posterior in conformal prediction and conformal risk
+control. On simulated patients, EIG reaches \res{matched/eig/acc/5} triage accuracy after five questions, against
+\res{matched/random/acc/5} for random questions; information about the triage level instead of the diagnosis reaches
+\res{matched/eig_triage/acc/5}. Mean field is overconfident, and a structured family removes almost all of its error. Under model
+misspecification, a pooled conformal quantile attains its marginal target but covers aortic dissection only
+\res{cp/lac/ad} of the time; per-class quantiles raise this to \res{cp/mondrian/ad}. All patients are synthetic, so these
+results concern the methods and not clinical performance.
+\end{abstract}
+
+\section{Introduction and Clinical Motivation}
+Chest pain and breathlessness have causes that range from muscle strain to aortic dissection. A triage interviewer must separate
+them quickly, and the two kinds of error are not equal: sending a dissection home is far worse than over-investigating reflux.
+This raises three questions. Which question should be asked next? How much accuracy is lost when the posterior is
+approximated? And what can be promised when the model is wrong?
+
+We study them together in a controlled simulation. The contributions are: (i) an active-questioning benchmark with exact
+posteriors, comparing six policies at budgets of 3, 5 and 7 questions; (ii) a measurement of the error of mean-field and structured
+variational inference against the exact posterior; and (iii) a conformal layer with per-class coverage, covariate-shift
+weighting and control of under-triage risk, together with experiments that show where each guarantee stops. Proofs are in
+\texttt{THEORY.md}.
+
+\section{Mathematical Formulation}
+\paragraph{Network.} Six risk factors $R$ point to a condition $D$ with nine values, each with a triage level (routine, urgent or
+emergent). $D$ points to five latent binary mechanisms $Z$, and 24 binary findings $S_j$ are noisy-ORs of $D$ and $Z$.
+Exact posteriors come from variable elimination.
+
+\paragraph{Variational inference.} For evidence $x$ and unobserved $z$,
+\begin{equation}
+\begin{split}
+\mathcal L(q)&=\E_{q(z)}[\log p(x,z)]-\E_{q(z)}[\log q(z)]\\
+&=\log p(x)-\KL\bigl(q\,\|\,p(\cdot\,|\,x)\bigr).
+\end{split}
+\end{equation}
+Mean field takes $q=\prod_iq_i$ and iterates $q_i(z_i)\propto\exp\E_{q_{-i}}[\log p(x,z)]$, which never decreases $\mathcal L$. The
+structured family $q(d)\prod_kq(z_k\,|\,d)$ solves one mean-field problem per condition and sets $q(d)\propto e^{\mathcal L_d}$.
+Unobserved leaves are pruned first. Keeping them is harmless for exact inference but loosens the bound.
+
+\begin{table*}[t]
+\centering\small
+\caption{Question policies. Entropy is that of the exact posterior on the condition. The first four result columns use the matched
+setting.}\label{tab:policies}
+\begin{tabular}{lccccc}
+\toprule
+& Entropy (bits) & \multicolumn{3}{c}{Triage accuracy, matched} & Misspecified\\
+\cmidrule(lr){2-2}\cmidrule(lr){3-5}\cmidrule(lr){6-6}
+Policy & 5 questions & 3 questions & 5 questions & 7 questions & 5 questions\\
+\midrule
+\input{generated/policies.tex}
+\end{tabular}
+\end{table*}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig1_entropy_decay.pdf}
+\caption{Posterior entropy per question (band: $\pm1$ std over seeds).}\label{fig:policies}
+\end{figure*}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig5_triage_accuracy.pdf}
+\caption{Triage accuracy at budgets of 3, 5 and 7 questions (bars: $\pm1$ std over seeds).}\label{fig:acc}
+\end{figure*}
+\paragraph{Active questioning.} The next question is
+\begin{equation}
+j^\star=\argmax_j I(D;S_j\,|\,\obs),
+\end{equation}
+the one with the smallest expected posterior entropy \citep{lindley1956}. We also test $I(T;S_j\,|\,\obs)$ for the triage level
+$T=u(D)$.
+
+\paragraph{Conformal prediction.} Let $V_i=s(X_i,Y_i)$ be calibration scores, where $X$ is the intake and transcript and
+$Y=D$. With $k=\lceil(n+1)(1-\alpha)\rceil$ and $\hat q=V_{(k)}$, the set $C(x)=\{y:s(x,y)\le\hat q\}$ has coverage at least
+$1-\alpha$ if the data are exchangeable \citep{vovk2005}.
+
+\begin{proposition}[\citealp{vovk2012}]\label{prop:beta}
+For i.i.d.\ scores with a continuous distribution and $k\le n$, coverage given the calibration set is $\mathrm{Beta}(k,n+1-k)$.
+\end{proposition}
+\noindent\emph{Proof.} Coverage equals $F(V_{(k)})$, and $F(V_i)$ are i.i.d.\ uniform, so it is the $k$-th uniform order
+statistic.\hfill$\square$
+
+\smallskip
+We use the score $1-p(y\,|\,x)$ \citep[LAC;][]{sadinle2019}, randomised APS \citep{romano2020} and RAPS \citep{angelopoulos2021}.
+Mondrian calibration takes a separate quantile over the $n_y$ points of each class and gives
+$P(Y\in C(X)\,|\,Y=y)\ge1-\alpha_y$. The quantile is finite iff $n_y\ge\lceil1/\alpha_y\rceil-1$. Under covariate
+shift, scores are weighted by $w=d\tilde P_X/dP_X$ \citep{tibshirani2019}. Coverage then has variance of about
+$\alpha(1-\alpha)/n_{\mathrm{eff}}$ with $n_{\mathrm{eff}}=(\sum w_i)^2/\sum w_i^2$, provided that weights and errors are
+unrelated.
+
+\paragraph{Risk control.} Let $C_\lambda(x)=\{y:p(y\,|\,x)\ge1-\lambda\}\cup\{\hat y(x)\}$ and triage at its most urgent member,
+$a_\lambda(x)$. The loss $L_{\mathrm{under}}(\lambda)=(u(Y)-a_\lambda(X))_+/2$ is non-increasing in $\lambda$, because the sets are nested.
+Choosing the smallest $\lambda$ with $\frac{n}{n+1}\hat R_n(\lambda)+\frac1{n+1}\le\alpha$ ensures
+$\E[L_{\mathrm{under}}]\le\alpha$ \citep{angelopoulos2024}.
+
+\section{Experimental Setup and Datasets}
+\paragraph{Data.} All patients are simulated. The network's probabilities are author-specified: effect directions follow
+textbook reasoning, but no value was fitted to data. In the \emph{matched} setting patients come from the inference model itself.
+In the \emph{misspecified} setting each non-root conditional probability is multiplied by $\exp(0.5\,\varepsilon)$,
+$\varepsilon\sim\mathcal N(0,1)$, and renormalised, with a new world for each seed. The conformal experiments use only the misspecified setting.
+
+\paragraph{Policies.} EIG on the diagnosis; EIG on the triage level; a static script that greedily maximises average EIG; maximum answer
+entropy, which ignores $D$; a fixed red-flag checklist; and random questions. Evidence is always scored by the exact posterior, so
+policies differ only in what they ask. \res{llm/sentence}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig3_kl_exact_vs_variational.pdf}
+\caption{Exact against variational inference on the same EIG transcripts.}\label{fig:kl}
+\end{figure*}
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_class_conditional_coverage.pdf}
+\caption{Coverage by true condition (bars: $\pm1$ std).}\label{fig:class}
+\end{figure}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig7_risk_control.pdf}
+\caption{Conformal risk control (bars: $\pm1$ std). Hollow marks: acting on the most probable condition.}\label{fig:crc}
+\end{figure*}
+\paragraph{Protocol.} The interview benchmark uses \res{cfg/seeds} seeds of \res{cfg/patients} patients each, and all policies see the same
+patients. Conformal experiments use $\alpha=0.1$, five EIG questions, and \res{cfg/draws} disjoint calibration sets of
+$n=\res{cfg/ncal}$ across \res{cfg/seeds} worlds. We report mean $\pm$ standard deviation over seeds or calibration sets.
+
+\begin{table}[t]
+\centering\small
+\caption{Prediction sets, target coverage 0.90, misspecified model. ``AD'': coverage of aortic dissection. Tiered levels are
+$\alpha_y=0.2,0.1,0.05$ for routine, urgent and emergent conditions, so its marginal target is lower.}\label{tab:methods}
+\setlength{\tabcolsep}{3.2pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Method & Marginal & AD & Set size\\
+\midrule
+\input{generated/methods.tex}
+\end{tabular}}
+\end{table}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig4_covariate_shift_recovery.pdf}
+\caption{Covariate shift towards older, immobilised patients. Left: coverage (band: $\pm1$ std, unweighted). Right: its spread against two predictions.}\label{fig:shift}
+\end{figure*}
+
+\section{Empirical Results and Ablations}
+\paragraph{Questioning.} EIG lowers entropy fastest (Figures~\ref{fig:policies} and~\ref{fig:acc}, Table~\ref{tab:policies}). After five questions it leaves
+\res{matched/eig/H/5} bits, against \res{matched/random/H/5} for random questions, and its triage accuracy is higher by
+\res{diff/random/5/pm} on the same patients. Adapting to the answers accounts for only a small part of this: the static EIG script is
+\res{diff/static_eig/5/pm} behind. The best policy for \emph{triage} is not the best for entropy. EIG on the triage level beats EIG
+on the diagnosis at every budget (\res{matched/eig_triage/acc/3} against \res{matched/eig/acc/3} after three questions), although it
+leaves more entropy. Misspecification lowers accuracy but, at five questions, keeps the order of these policies.
+
+\paragraph{Exact versus variational.} Mean field agrees with the exact posterior before any question and then drifts away
+(Figure~\ref{fig:kl}). After five questions $\KL(q(D)\|p(D\,|\,\obs))$ is \res{mean_field/klqp/5/pm} bits. The error is
+one-sided: its entropy is \res{mean_field/H/5} bits instead of \res{matched/eig/H/5}, and its confidence exceeds its accuracy by
+\res{mean_field/over/5/pm}. The structured family reduces the KL divergence to \res{structured/klqp/5} bits, so what mean field loses is the
+dependence between $D$ and $Z$. Pruning also matters: without it the mean gap $\log p(x)-\mathcal L$ grows from \res{gap/pruned} to
+\res{gap/unpruned} bits. Choosing questions with mean-field posteriors costs accuracy as well (\res{mfpolicy/eig_mean_field/acc/5}
+against \res{mfpolicy/eig/acc/5} after five questions).
+
+\paragraph{Class-conditional coverage.} Every split method meets its marginal target, yet the pooled quantile covers aortic dissection
+\res{cp/lac/ad/pm} and pulmonary embolism \res{cp/lac/pe/pm} of the time (Table~\ref{tab:methods}, Figure~\ref{fig:class}). APS and
+RAPS do not solve this. Mondrian calibration does, and mean set size rises from \res{cp/lac/size} to \res{cp/mondrian/size} labels.
+
+\paragraph{Beta law.} Over \res{cfg/betasets} disjoint calibration sets of size \res{cfg/nbeta}, coverage has mean \res{beta/mean} and standard deviation
+\res{beta/sd}. Proposition~\ref{prop:beta} predicts $\mathrm{Beta}(\res{beta/k},\res{beta/b})$, with \res{beta/tmean} and
+\res{beta/tsd}. A Kolmogorov--Smirnov test detects no discrepancy ($p=\res{beta/p}$).
+
+\paragraph{Under-triage.} Acting on the most probable condition under-triages \res{crc/argmax/missed_pct}\% of emergent patients. Risk
+control at $\alpha=0.02$ holds the loss at \res{crc/0.02/under/pm} and lowers that share to \res{crc/0.02/missed_pct}\%
+(Figure~\ref{fig:crc}). The price is over-triage, whose loss rises from \res{crc/argmax/over} to \res{crc/0.02/over}.
+
+\paragraph{Covariate shift.} We move the population towards older and recently immobilised patients (Figure~\ref{fig:shift}). The effect is
+modest: at full shift, unweighted coverage falls to \res{shift/1.0/unweighted/pm}, and weighting restores it to
+\res{shift/1.0/oracle/pm} with the true ratio and \res{shift/1.0/estimated/pm} with an estimated one. The main cost is variance.
+$n_{\mathrm{eff}}$ falls from \res{cfg/ncal} to \res{shift/1.0/neff}, and the standard deviation of coverage is \res{shift/1.0/sd}, where
+Kish's formula predicts \res{shift/1.0/kish}.
+
+\section{Limitations and Failure Modes}
+\paragraph{Concept drift.} If $P_{Y|X}$ changes after calibration, exchangeability fails and weighting cannot help. Perturbing the world again at
+log-scales 0.5, 1 and 2 lowers coverage to \res{drift/0.5}, \res{drift/1.0} and \res{drift/2.0}. The drop is invisible without new labels.
+\paragraph{Support mismatch.} If calibration contains nobody aged 65 or over, the density ratio is infinite for most of the target.
+Honest infinite weights keep coverage at \res{support/infinite} with \res{support/size_infinite} of 9 labels per set, which is
+valid but useless. Clipping the weights gives \res{support/clipped} here, but without any guarantee.
+\paragraph{Small strata.} With $n=200$ there are \res{small/200/ny} dissections on average, fewer than the nine needed at $\alpha=0.1$, so
+dissection enters every set and mean size is \res{small/200/size}. At $n=1{,}000$ this still happens in \res{small/1000/inf_pct}\% of draws.
+\paragraph{Rare dangers.} EIG asks little about conditions with low prior mass. After three EIG questions the pooled sets cover dissection only
+\res{adcov/eig@3} of the time, against \res{adcov/checklist@3} for the checklist, although EIG has smaller sets and higher
+accuracy on average.
+\paragraph{Scope.} Patients are synthetic, answer truthfully and have exactly one condition. Coverage and risk are averages over patients and
+calibration sets, not statements about an individual. EIG is greedy, and we claim no optimality over several turns. Nothing here
+supports clinical use.
+
+\small
+\begin{thebibliography}{99}
+\setlength{\itemsep}{1pt}
+\bibitem[Angelopoulos et~al.(2021)]{angelopoulos2021} A.~N. Angelopoulos, S.~Bates, J.~Malik, and M.~I. Jordan. Uncertainty sets for image
+classifiers using conformal prediction. \emph{ICLR}, 2021.
+\bibitem[Angelopoulos et~al.(2024)]{angelopoulos2024} A.~N. Angelopoulos, S.~Bates, A.~Fisch, L.~Lei, and T.~Schuster. Conformal risk control.
+\emph{ICLR}, 2024.
+\bibitem[Lindley(1956)]{lindley1956} D.~V. Lindley. On a measure of the information provided by an experiment. \emph{Ann. Math. Statist.},
+27(4):986--1005, 1956.
+\bibitem[Romano et~al.(2020)]{romano2020} Y.~Romano, M.~Sesia, and E.~J. Cand\`es. Classification with valid and adaptive coverage.
+\emph{NeurIPS}, 2020.
+\bibitem[Sadinle et~al.(2019)]{sadinle2019} M.~Sadinle, J.~Lei, and L.~Wasserman. Least ambiguous set-valued classifiers with bounded error
+levels. \emph{JASA}, 114(525):223--234, 2019.
+\bibitem[Tibshirani et~al.(2019)]{tibshirani2019} R.~J. Tibshirani, R.~Foygel~Barber, E.~J. Cand\`es, and A.~Ramdas. Conformal prediction under
+covariate shift. \emph{NeurIPS}, 2019.
+\bibitem[Vovk(2012)]{vovk2012} V.~Vovk. Conditional validity of inductive conformal predictors. \emph{ACML}, 2012.
+\bibitem[Vovk et~al.(2005)]{vovk2005} V.~Vovk, A.~Gammerman, and G.~Shafer. \emph{Algorithmic Learning in a Random World}. Springer, 2005.
+\end{thebibliography}
+\end{document}
