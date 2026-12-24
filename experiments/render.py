@@ -151,8 +151,8 @@ def readme_blocks(s) -> dict[str, str]:
         md(["Method", "Marginal coverage", "Aortic dissection coverage", "Mean set size (of 9)"], method_rows(s, False)),
         "Inference, risk control and shift:",
         md(["Quantity", "Value"], [
-            ["KL(q ‖ p) of the condition, mean field, 5 q. (bits)", pm(s["variational"]["mean_field"]["kl_q_p"], 5)],
-            ["KL(q ‖ p) of the condition, structured, 5 q. (bits)", pm(s["variational"]["structured"]["kl_q_p"], 5, 5)],
+            ["Error of mean field: KL divergence from the exact posterior, 5 questions (bits)", pm(s["variational"]["mean_field"]["kl_q_p"], 5)],
+            ["Error of the structured version, same measure (bits)", pm(s["variational"]["structured"]["kl_q_p"], 5, 5)],
             ["Under-triage loss, most probable condition", pm(cr["argmax"]["under"])],
             ["Under-triage loss, risk control at α = 0.02", pm(cr["0.02"]["under"])],
             ["Emergent patients under-triaged, most probable condition", pm(cr["argmax"]["missed_emergent"])],
@@ -170,7 +170,7 @@ def readme_blocks(s) -> dict[str, str]:
             + [["LLM interviewer, its own stated triage", "–", *[f"{p['llm']['own_triage_accuracy'][b]:.3f}" for b in budgets]]])
     sup, small = c["support"], c["small_n"]
     limits = md(["Failure mode", "Measured effect (target 0.90)"], [
-        ["Concept drift (P(Y∣X) changes after calibration; log-scale 0.5 / 1.0 / 2.0)",
+        ["Concept drift: the link between interview and condition changes after calibration (drift strength 0.5 / 1.0 / 2.0)",
          "coverage " + " / ".join(pm(c["drift"][k]["coverage"]) for k in ("0.5", "1.0", "2.0"))],
         [f"No support: nobody aged 65+ in calibration, {100 * sup['unsupported_fraction']['mean']:.0f}% of the target is",
          f"honest infinite weights give coverage {pm(sup['infinite'])} with {pm(sup['size_infinite'], None, 2)} of 9 labels"],

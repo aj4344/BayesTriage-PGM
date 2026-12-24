@@ -85,7 +85,7 @@ def fig1_entropy_decay(s):
         floor = s["interview"][w]["all_findings"]["entropy_bits"]["mean"][0]
         target(ax, floor, f"All 24 findings: {floor:.2f}", 0)
         ax.set(title=t, xlabel="Questions asked", ylim=(0, 3), xticks=x)
-    axes[0].set_ylabel("Posterior entropy H(D | obs), bits")
+    axes[0].set_ylabel("Uncertainty (bits)")
     axes[1].legend(loc="lower center", ncol=2, columnspacing=1.2)
     return fig
 
@@ -120,13 +120,13 @@ def fig3_kl_exact_vs_variational(s):
     ax = axes[0]
     line(ax, x, v["mean_field"]["kl_q_p"], "Mean field", ORANGE, "s")
     line(ax, x, v["structured"]["kl_q_p"], "Structured", AQUA, "^")
-    ax.set(title="KL(q(D) ‖ p(D | obs))", xlabel="Questions asked", ylabel="bits", xticks=x)
+    ax.set(title="Distance from the exact answer (KL)", xlabel="Questions asked", ylabel="bits", xticks=x)
     ax.set_ylim(-.006, .25)
     ax.legend(loc="upper left")
     ax = axes[1]
     line(ax, x, s["interview"]["matched"]["eig"]["entropy_bits"], "Exact", BLUE)
     line(ax, x, v["mean_field"]["entropy_bits"], "Mean field", ORANGE, "s")
-    ax.set(title="Entropy of D, same evidence", xlabel="Questions asked", ylabel="bits", ylim=(0, 3), xticks=x)
+    ax.set(title="Uncertainty, same answers", xlabel="Questions asked", ylabel="bits", ylim=(0, 3), xticks=x)
     ax.legend(loc="lower left")
     ax = axes[2]
     tr = s["checks"]["elbo_trace"]

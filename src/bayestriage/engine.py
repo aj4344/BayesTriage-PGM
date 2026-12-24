@@ -77,7 +77,7 @@ class DiagnosticEngine:
             p_t, joint1 = p_t @ target, joint1 @ target
         joint0 = np.maximum(p_t[:, None] - joint1, 0)
         p1, p0 = joint1.sum(-1), joint0.sum(-1)
-        # I = sum_{t,s} p(t,s) log p(t,s) / (p(t) p(s))
+        # information gain: add up p(t,s) * log( p(t,s) / (p(t) p(s)) ) over every level t and answer s
         nats = (xlogy(joint1, joint1) + xlogy(joint0, joint0)).sum(-1) \
             - xlogy(p1, p1) - xlogy(p0, p0) - xlogy(p_t, p_t).sum(-1)[:, None]
         return np.maximum(nats, 0) / np.log(2)
@@ -117,7 +117,7 @@ class DiagnosticEngine:
         """Structured family q(D) prod_k q(Z_k | D).
 
         For fixed d the inner problem is mean field over Z with optimum L_d, and the outer one is
-        max_q sum_d q(d) (L_d - log q(d)), solved by q(d) proportional to exp(L_d).
+        Each condition d gets its own best bound L_d; then q(d) is proportional to exp(L_d). See THEORY.md, A4.
         """
         n = len(log_joint)
         per_d = self._prune(log_joint, observed).reshape(n * self.nd, *self.shape[1:])

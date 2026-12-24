@@ -10,18 +10,20 @@ A triage interviewer must decide how urgently a patient needs care after only a 
 
 ## 2. Algorithms and guarantees
 
-| Component | Algorithm | What is guaranteed |
-| --- | --- | --- |
-| Exact posterior | Variable elimination, min-fill order; batched clique form | Exact under the model |
-| Mean field | Coordinate ascent on the ELBO | ELBO ≤ log p(x) and never decreases; local optimum only |
-| Structured variational | q(D) ∏ q(Z_k given D) | Global optimum at least as tight as mean field |
-| Question selection | argmax_j I(D; S_j given S_obs) | Largest one-step expected entropy drop under the model; greedy, not optimal over several turns |
-| Split conformal (LAC, APS, RAPS) | k = ⌈(n+1)(1−α)⌉-th calibration score | P(Y ∈ C(X)) ≥ 1−α; coverage given the calibration set ~ Beta(k, n+1−k) |
-| Mondrian conformal | One quantile per condition | P(Y ∈ C(X) given Y = y) ≥ 1−α_y for every y; informative only if n_y ≥ ⌈1/α_y⌉−1 |
-| Weighted conformal | Quantile weighted by dP′/dP | Coverage ≥ 1−α under covariate shift with the true ratio; approximate with an estimated one |
-| Conformal risk control | Smallest λ whose corrected empirical risk is ≤ α | E[L_under] ≤ α for the monotone under-triage loss |
+Here α is the error rate we accept (0.1 means a 90% target).
 
-The conformal guarantees assume exchangeable calibration and test patients. Proofs are in [THEORY.md](THEORY.md), and the write-up is [report/report.pdf](report/report.pdf).
+| Method | What it does | What is guaranteed |
+| --- | --- | --- |
+| Variable elimination | Computes the posterior exactly | Exact, if the model is right |
+| Mean-field inference | Approximates the posterior, treating the unknowns as independent | A lower bound on the evidence that never gets worse as it runs; may stop at a local optimum |
+| Structured inference | Also keeps the link between the condition and each mechanism | Its best possible bound is at least as good as mean field's |
+| Expected information gain | Asks the question expected to remove the most uncertainty | Best single next question under the model; not necessarily best over several |
+| Split conformal (LAC, APS, RAPS) | Returns a set of candidate conditions | The true condition is in the set at least 1 − α of the time |
+| Mondrian conformal | Uses a separate threshold for each condition | The same target holds for each condition; useful only with enough patients of that condition (9 when α is 0.1) |
+| Weighted conformal | Reweights calibration patients to match a new population | The target holds under a changed patient mix, if the weights are exact; approximate if estimated |
+| Conformal risk control | Raises the triage level when in doubt | Average under-triage loss is at most α |
+
+The conformal guarantees assume that calibration and new patients come from the same population (or, for the weighted method, differ only in patient mix). The derivations are in [THEORY.md](THEORY.md), and the write-up is [report/report.pdf](report/report.pdf).
 
 ## 3. Results
 
@@ -54,8 +56,8 @@ Inference, risk control and shift:
 
 | Quantity | Value |
 | --- | :-: |
-| KL(q ‖ p) of the condition, mean field, 5 q. (bits) | 0.155 ± 0.005 |
-| KL(q ‖ p) of the condition, structured, 5 q. (bits) | 0.00006 ± 0.00001 |
+| Error of mean field: KL divergence from the exact posterior, 5 questions (bits) | 0.155 ± 0.005 |
+| Error of the structured version, same measure (bits) | 0.00006 ± 0.00001 |
 | Under-triage loss, most probable condition | 0.082 ± 0.012 |
 | Under-triage loss, risk control at α = 0.02 | 0.019 ± 0.004 |
 | Emergent patients under-triaged, most probable condition | 0.519 ± 0.048 |
@@ -104,7 +106,7 @@ Transcripts are saved to `results/llm_transcripts.jsonl`, and later runs replay 
 <!-- BEGIN limits -->
 | Failure mode | Measured effect (target 0.90) |
 | --- | :-: |
-| Concept drift (P(Y∣X) changes after calibration; log-scale 0.5 / 1.0 / 2.0) | coverage 0.880 ± 0.022 / 0.822 ± 0.051 / 0.672 ± 0.119 |
+| Concept drift: the link between interview and condition changes after calibration (drift strength 0.5 / 1.0 / 2.0) | coverage 0.880 ± 0.022 / 0.822 ± 0.051 / 0.672 ± 0.119 |
 | No support: nobody aged 65+ in calibration, 75% of the target is | honest infinite weights give coverage 0.975 ± 0.004 with 7.73 ± 0.11 of 9 labels |
 | Small strata: n = 200, on average 2.5 dissections | dissection is in every set; mean size 5.47 ± 0.50, against 4.34 ± 0.30 at n = 2000 |
 | Pooled quantile hides rare classes | dissection coverage 0.28 ± 0.15 after 5 EIG questions, 0.03 ± 0.03 after 3 |

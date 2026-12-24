@@ -101,14 +101,14 @@ MAX_URGENCY = int(URGENCY.max())
 
 
 def urgency_action(p: np.ndarray, t: float) -> np.ndarray:
-    """Triage at the most urgent condition in C_t(x) = {y : p(y|x) >= t} union {argmax p}."""
+    """Triage at the most urgent condition that has probability at least t, or is the most probable one."""
     include = p >= t
     include[np.arange(len(p)), p.argmax(1)] = True
     return np.where(include, URGENCY, -1).max(1)
 
 
 def under_triage_loss(action: np.ndarray, labels: np.ndarray) -> np.ndarray:
-    """L_under = (urgency(y) - action)_+ / max urgency, in [0, 1]."""
+    """How many levels too low the triage was, divided by the maximum of 2. Zero if not too low."""
     return np.maximum(URGENCY[labels] - action, 0) / MAX_URGENCY
 
 
@@ -121,7 +121,9 @@ T_GRID = np.r_[1.0, np.logspace(0, -6, 400)[1:], 0.0]
 
 
 def crc_threshold(p: np.ndarray, labels: np.ndarray, alpha: float, bound: float = 1.0) -> float:
-    """Largest t (smallest lambda) with n/(n+1) * empirical risk + B/(n+1) <= alpha.
+    """The least cautious threshold t (smallest lambda = 1 - t) whose corrected calibration risk is at most alpha.
+
+    Corrected risk = (n * average loss + bound) / (n + 1).
 
     The loss is non-increasing in lambda, so the feasible set is an up-set and bisection finds it.
     """
