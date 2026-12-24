@@ -1,10 +1,10 @@
 """Mean-field variational inference on an arbitrary discrete Bayesian network.
 
-q(z) = prod_i q_i(z_i) over the unobserved nodes, fitted by coordinate ascent on the ELBO
+The unknown nodes are treated as independent: q(z) = q_1(z_1) * q_2(z_2) * ...
 
-    L(q) = E_q[log p(x, z)] - E_q[log q(z)],
-
-whose exact coordinate maximiser is q_i(z_i) proportional to exp E_{q_-i}[log p(x, z)].
+We raise the evidence lower bound (ELBO), which is  average log p(x, z)  minus  average log q(z),
+with both averages taken under q. One factor is updated at a time: the new q_i(z_i) is proportional to
+exp(average of log p(x, z) over all the other factors). See THEORY.md, sections A2 and A3.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ class MeanFieldResult:
 
 
 def _expected_log(f: Factor, q: dict[str, np.ndarray], keep: str | None = None) -> np.ndarray:
-    """E_q[log f] over every variable of ``f`` except ``keep``."""
+    """Average of log f under q, over every variable of ``f`` except ``keep``."""
     args = [f.table, list(range(len(f.vars)))]
     for i, v in enumerate(f.vars):
         if v != keep:

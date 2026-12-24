@@ -56,20 +56,18 @@ weighting and control of under-triage risk, together with experiments that show 
 \texttt{THEORY.md}.
 
 \section{Mathematical Formulation}
-\paragraph{Network.} Six risk factors $R$ point to a condition $D$ with nine values, each with a triage level (routine, urgent or
-emergent). $D$ points to five latent binary mechanisms $Z$, and 24 binary findings $S_j$ are noisy-ORs of $D$ and $Z$.
-Exact posteriors come from variable elimination.
+\paragraph{Network.} Six risk factors point to the condition $D$, which takes nine values. Each value has a triage level: routine, urgent
+or emergent. The condition drives five hidden yes/no mechanisms $Z$, such as infection. Together they produce 24 yes/no findings $S_j$,
+each a \emph{noisy-OR}: a finding is absent only if every cause fails to produce it. We compute exact posteriors by variable elimination.
 
-\paragraph{Variational inference.} For evidence $x$ and unobserved $z$,
+\paragraph{Variational inference.} Call the evidence $x$ and the unknowns $z$. For any approximation $q(z)$, the evidence lower bound is
 \begin{equation}
-\begin{split}
-\mathcal L(q)&=\E_{q(z)}[\log p(x,z)]-\E_{q(z)}[\log q(z)]\\
-&=\log p(x)-\KL\bigl(q\,\|\,p(\cdot\,|\,x)\bigr).
-\end{split}
+\mathcal L(q)=\E_{q(z)}[\log p(x,z)]-\E_{q(z)}[\log q(z)].
 \end{equation}
-Mean field takes $q=\prod_iq_i$ and iterates $q_i(z_i)\propto\exp\E_{q_{-i}}[\log p(x,z)]$, which never decreases $\mathcal L$. The
-structured family $q(d)\prod_kq(z_k\,|\,d)$ solves one mean-field problem per condition and sets $q(d)\propto e^{\mathcal L_d}$.
-Unobserved leaves are pruned first. Keeping them is harmless for exact inference but loosens the bound.
+It falls short of $\log p(x)$ by exactly the KL divergence from $q$ to the true posterior, so raising it improves $q$. \emph{Mean field}
+assumes all unknowns are independent and improves one factor at a time, setting
+$q_i(z_i)\propto\exp\bigl(\E[\log p(x,z)]\bigr)$, averaged over all the other factors. The \emph{structured} version keeps the link between $D$ and each mechanism,
+$q(d)\prod_kq(z_k\,|\,d)$. Unasked findings are removed first: exact inference is unaffected, but keeping them loosens the bound.
 
 \begin{table*}[t]
 \centering\small
@@ -94,35 +92,43 @@ Policy & 5 questions & 3 questions & 5 questions & 7 questions & 5 questions\\
 \includegraphics[width=\textwidth]{fig5_triage_accuracy.pdf}
 \caption{Triage accuracy at budgets of 3, 5 and 7 questions (bars: $\pm1$ std over seeds).}\label{fig:acc}
 \end{figure*}
-\paragraph{Active questioning.} The next question is
+\paragraph{Active questioning.} Let $\obs$ be everything known so far. The next question is the one with the largest expected information gain,
 \begin{equation}
-j^\star=\argmax_j I(D;S_j\,|\,\obs),
+j^\star=\argmax_j\Bigl[H(D\,|\,\obs)-\E_{S_j}\,H(D\,|\,\obs,S_j)\Bigr],
 \end{equation}
-the one with the smallest expected posterior entropy \citep{lindley1956}. We also test $I(T;S_j\,|\,\obs)$ for the triage level
-$T=u(D)$.
+that is, uncertainty now minus the expected uncertainty after the answer \citep{lindley1956}. We also test the same rule with the triage
+level in place of $D$.
 
-\paragraph{Conformal prediction.} Let $V_i=s(X_i,Y_i)$ be calibration scores, where $X$ is the intake and transcript and
-$Y=D$. With $k=\lceil(n+1)(1-\alpha)\rceil$ and $\hat q=V_{(k)}$, the set $C(x)=\{y:s(x,y)\le\hat q\}$ has coverage at least
-$1-\alpha$ if the data are exchangeable \citep{vovk2005}.
+\paragraph{Conformal prediction.} Each of $n$ calibration patients gets a score for their true condition; a higher score means a worse fit.
+The threshold $\hat q$ is the $k$-th smallest score, where
+$k=\lceil(n+1)(1-\alpha)\rceil$.
+The prediction set holds every condition scoring at most $\hat q$. If calibration and new patients are exchangeable, it contains the true
+condition with probability at least $1-\alpha$ \citep{vovk2005}.
 
 \begin{proposition}[\citealp{vovk2012}]\label{prop:beta}
-For i.i.d.\ scores with a continuous distribution and $k\le n$, coverage given the calibration set is $\mathrm{Beta}(k,n+1-k)$.
+If scores are independent draws from a continuous distribution and $k\le n$, the coverage from one calibration set follows
+$\mathrm{Beta}(k,\,n+1-k)$.
 \end{proposition}
-\noindent\emph{Proof.} Coverage equals $F(V_{(k)})$, and $F(V_i)$ are i.i.d.\ uniform, so it is the $k$-th uniform order
-statistic.\hfill$\square$
+\noindent\emph{Proof.} Let $F$ be the distribution function of a score. The coverage is $F(\hat q)$. The values $F(V_i)$ are independent and
+uniform, so $F(\hat q)$ is the $k$-th smallest of $n$ uniform numbers.\hfill$\square$
 
 \smallskip
-We use the score $1-p(y\,|\,x)$ \citep[LAC;][]{sadinle2019}, randomised APS \citep{romano2020} and RAPS \citep{angelopoulos2021}.
-Mondrian calibration takes a separate quantile over the $n_y$ points of each class and gives
-$P(Y\in C(X)\,|\,Y=y)\ge1-\alpha_y$. The quantile is finite iff $n_y\ge\lceil1/\alpha_y\rceil-1$. Under covariate
-shift, scores are weighted by $w=d\tilde P_X/dP_X$ \citep{tibshirani2019}. Coverage then has variance of about
-$\alpha(1-\alpha)/n_{\mathrm{eff}}$ with $n_{\mathrm{eff}}=(\sum w_i)^2/\sum w_i^2$, provided that weights and errors are
-unrelated.
+We use the score $1-p(\text{condition}\,|\,\text{interview})$ \citep[LAC;][]{sadinle2019}, and also APS \citep{romano2020} and RAPS
+\citep{angelopoulos2021}. \emph{Mondrian} calibration takes a separate threshold for each condition, so the target holds for each one.
+It needs at least $\lceil1/\alpha\rceil-1$ patients of that condition. When the patient mix changes, calibration patients are reweighted by
+how much more common they are in the new population \citep{tibshirani2019}. The spread of coverage then behaves as if there were only
+\begin{equation}
+n_{\mathrm{eff}}=\Bigl(\sum_iw_i\Bigr)^{2}\Big/\sum_iw_i^{2}
+\end{equation}
+patients, provided the weights are unrelated to the errors.
 
-\paragraph{Risk control.} Let $C_\lambda(x)=\{y:p(y\,|\,x)\ge1-\lambda\}\cup\{\hat y(x)\}$ and triage at its most urgent member,
-$a_\lambda(x)$. The loss $L_{\mathrm{under}}(\lambda)=(u(Y)-a_\lambda(X))_+/2$ is non-increasing in $\lambda$, because the sets are nested.
-Choosing the smallest $\lambda$ with $\frac{n}{n+1}\hat R_n(\lambda)+\frac1{n+1}\le\alpha$ ensures
-$\E[L_{\mathrm{under}}]\le\alpha$ \citep{angelopoulos2024}.
+\paragraph{Risk control.} A setting $\lambda\in[0,1]$ keeps every condition with probability at least $1-\lambda$, plus the most probable
+one, and triages at the most urgent of them. The loss $L(\lambda)$ is the number of levels too low, divided by two. A larger $\lambda$ keeps
+more conditions, so the loss never increases. We choose the smallest $\lambda$ whose calibration risk $\hat R(\lambda)$ satisfies
+\begin{equation}
+\frac{n}{n+1}\,\hat R(\lambda)+\frac{1}{n+1}\le\alpha,
+\end{equation}
+which keeps the expected under-triage loss of a new patient at most $\alpha$ \citep{angelopoulos2024}.
 
 \section{Experimental Setup and Datasets}
 \paragraph{Data.} All patients are simulated. The network's probabilities are author-specified: effect directions follow
@@ -181,10 +187,10 @@ on the diagnosis at every budget (\res{matched/eig_triage/acc/3} against \res{ma
 leaves more entropy. Misspecification lowers accuracy but, at five questions, keeps the order of these policies.
 
 \paragraph{Exact versus variational.} Mean field agrees with the exact posterior before any question and then drifts away
-(Figure~\ref{fig:kl}). After five questions $\KL(q(D)\|p(D\,|\,\obs))$ is \res{mean_field/klqp/5/pm} bits. The error is
+(Figure~\ref{fig:kl}). After five questions the KL divergence from the exact posterior of the condition is \res{mean_field/klqp/5/pm} bits. The error is
 one-sided: its entropy is \res{mean_field/H/5} bits instead of \res{matched/eig/H/5}, and its confidence exceeds its accuracy by
 \res{mean_field/over/5/pm}. The structured family reduces the KL divergence to \res{structured/klqp/5} bits, so what mean field loses is the
-dependence between $D$ and $Z$. Pruning also matters: without it the mean gap $\log p(x)-\mathcal L$ grows from \res{gap/pruned} to
+dependence between $D$ and $Z$. Pruning also matters: without it the mean shortfall of the bound grows from \res{gap/pruned} to
 \res{gap/unpruned} bits. Choosing questions with mean-field posteriors costs accuracy as well (\res{mfpolicy/eig_mean_field/acc/5}
 against \res{mfpolicy/eig/acc/5} after five questions).
 
@@ -207,7 +213,7 @@ $n_{\mathrm{eff}}$ falls from \res{cfg/ncal} to \res{shift/1.0/neff}, and the st
 Kish's formula predicts \res{shift/1.0/kish}.
 
 \section{Limitations and Failure Modes}
-\paragraph{Concept drift.} If $P_{Y|X}$ changes after calibration, exchangeability fails and weighting cannot help. Perturbing the world again at
+\paragraph{Concept drift.} If the chance of each condition for a given interview changes after calibration, exchangeability fails and weighting cannot help. Perturbing the world again at
 log-scales 0.5, 1 and 2 lowers coverage to \res{drift/0.5}, \res{drift/1.0} and \res{drift/2.0}. The drop is invisible without new labels.
 \paragraph{Support mismatch.} If calibration contains nobody aged 65 or over, the density ratio is infinite for most of the target.
 Honest infinite weights keep coverage at \res{support/infinite} with \res{support/size_infinite} of 9 labels per set, which is

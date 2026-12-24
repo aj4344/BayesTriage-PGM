@@ -31,17 +31,17 @@ def _argmax_unasked(score: np.ndarray, answers: np.ndarray) -> np.ndarray:
 
 
 def eig(s: State):
-    """argmax_j I(D; S_j | S_obs)."""
+    """Ask the question expected to tell us the most about the condition."""
     return _argmax_unasked(s.engine.information_gain(s.core), s.answers)
 
 
 def eig_triage(s: State):
-    """argmax_j I(triage level; S_j | S_obs): information about the decision, not the diagnosis."""
+    """Ask the question expected to tell us the most about the triage level, not the diagnosis."""
     return _argmax_unasked(s.engine.information_gain(s.core, LEVEL_OF), s.answers)
 
 
 def max_entropy(s: State):
-    """argmax_j H(S_j | S_obs): uncertainty sampling, which ignores the diagnosis."""
+    """Ask the question whose answer is least predictable. This ignores what the answer says about the condition."""
     p = s.engine.predictive(s.core)
     return _argmax_unasked(entropy_bits(np.stack([p, 1 - p], -1)), s.answers)
 

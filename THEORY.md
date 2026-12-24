@@ -1,8 +1,40 @@
 # Theory
 
-Derivations for the algorithms in `src/bayestriage`. Part A covers the graphical model, the ELBO and question selection. Part B covers the conformal layer. Part C lists limitations and failure modes.
+This file derives the methods used in the project and says where each one is coded and tested.
 
-**Notation.** $R$: risk factors, seen at intake. $D\in\lbrace 1,\dots,K\rbrace $: condition, $K=9$. $Z=(Z_1,\dots,Z_5)$: binary latent mechanisms. $S_j$: binary findings. $S_{\text{obs}}$: intake facts and answers so far. $H$: Shannon entropy. For conformal prediction, $X=(R,\text{transcript})$, $Y=D$, and $V=s(X,Y)$ is a score that is larger when $Y$ conforms less.
+Every result starts with a plain statement of what it says. The derivation follows one step at a time, and most results end with a small example you can check by hand.
+
+## How to check this document
+
+| Result | Section | Code | Check |
+| --- | --- | --- | --- |
+| Exact posterior | [A1](#a1-the-model-and-exact-inference) | `exact.py`, `engine.py` | `test_variable_elimination_matches_brute_force`, `test_engine_matches_variable_elimination` |
+| Evidence lower bound | [A2](#a2-the-evidence-lower-bound) | `variational.py` | `test_elbo_identity_and_monotone_ascent` |
+| Mean-field updates and pruning | [A3](#a3-mean-field-updates) | `variational.py` | `test_elbo_identity_and_monotone_ascent`, `test_bound_ordering_and_pruning` |
+| Structured approximation | [A4](#a4-a-structured-approximation) | `engine.py` | `test_bound_ordering_and_pruning` |
+| Choosing the next question | [A5](#a5-choosing-the-next-question) | `engine.py`, `policies.py` | `test_eig_equals_expected_entropy_reduction` |
+| Quantile lemma | [B1](#b1-the-quantile-lemma) | `conformal.py` | `test_rank_is_exact_not_floating_point` |
+| Beta coverage law | [B2](#b2-coverage-for-one-calibration-set) | `conformal.py` | `test_coverage_given_calibration_is_beta`, `figures/fig6` |
+| Mondrian validity and minimum size | [B3](#b3-one-guarantee-per-condition-mondrian) | `conformal.py` | `test_min_stratum_size_is_tight`, `figures/fig2` |
+| Under-triage risk control | [B4](#b4-controlling-under-triage) | `conformal.py` | `test_under_triage_loss_monotone_and_bounded`, `test_crc_controls_expected_risk` |
+| Covariate shift | [B5](#b5-when-the-patient-mix-changes) | `conformal.py` | `test_weighted_conformal_recovers_known_shift` |
+| Effective sample size | [B6](#b6-why-the-effective-sample-size-matters) | `conformal.py` | `figures/fig4` |
+
+The source files are in `src/bayestriage`, and the tests are in `tests`.
+
+## Symbols
+
+| Symbol | Meaning |
+| --- | --- |
+| $`D`$ | The condition, one of 9 |
+| $`R`$ | Risk factors, known from the intake form |
+| $`Z_1,\dots,Z_5`$ | Hidden mechanisms (yes or no), such as infection or congestion |
+| $`S_1,\dots,S_{24}`$ | Findings (yes or no) that can be asked about |
+| $`s`$ | Everything known so far: intake facts and answers |
+| $`X`$, $`Y`$ | In Part B: the whole interview, and the true condition |
+| $`V`$ | The "nonconformity score". A larger value means the condition fits the interview worse |
+| α | The error rate we are willing to accept, for example 0.1 |
+| $`n`$ | Number of calibration patients |
 
 ![The network](figures/fig0_network.png)
 
@@ -10,216 +42,374 @@ Derivations for the algorithms in `src/bayestriage`. Part A covers the graphical
 
 ## Part A. Inference and questioning
 
-### A1. Model and exact inference
+### A1. The model and exact inference
 
-The network factorises as
+Arrows in the network run from risk factors to the condition, from the condition to the mechanisms, and from both to the findings. The joint probability is the product of one table per node:
 
-$$p(r,d,z,s)=p(r)\thinspace p(d\mid r)\prod_{k}p(z_k\mid d)\prod_j p\big(s_j\mid \mathrm{pa}(s_j)\big),\qquad \mathrm{pa}(S_j)\subseteq\lbrace D,Z_1,\dots,Z_5\rbrace .$$
+```math
+p(r,d,z,s) = p(r)\; p(d \mid r)\; \prod_{k=1}^{5} p(z_k \mid d)\; \prod_{j=1}^{24} p(s_j \mid \text{parents of } S_j)
+```
 
-Each finding is a noisy-OR of its causes with leak $\ell_j$: $\thickspace p(s_j=0\mid d,z)=(1-\ell_j)(1-\theta_{jd})\prod_{k}(1-\theta_{jk})^{z_k}$.
+**Findings are "noisy-OR".** A finding is absent only if every possible cause fails to produce it, including a small background rate called the *leak*:
 
-*Variable elimination* computes $p(d,s_{\text{obs}})=\sum_{z}\sum_{s_{\text{unobs}}}p(\cdot)$ by pushing each sum inside the factors that do not mention its variable. An unobserved node with no observed or queried descendant is **barren**: $\sum_{s_j}p(s_j\mid\mathrm{pa}(s_j))=1$, so it can be deleted.
+```math
+P(S_j = 0 \mid d, z) = (1 - \text{leak}_j)\,(1 - \theta_{jd}) \prod_{k:\, z_k = 1} (1 - \theta_{jk})
+```
 
-Given $R$, all findings are independent given $(D,Z)$. The posterior on this clique is a table of $9\cdot2^5=288$ cells, and each answer multiplies it by one likelihood column. `engine.py` uses this form, and the tests check it against `exact.py`.
+Here θ is the chance that one cause, on its own, produces the finding.
+
+*Example.* Fever has a leak of 0.03 and one cause, infection, with θ = 0.75. With infection present, the chance of fever is $`1 - 0.97 \times 0.25 = 0.7575`$.
+
+**Variable elimination** gets the posterior by summing out the unknown variables one at a time, keeping each sum inside only the tables that mention that variable.
+
+Two shortcuts are exact:
+
+1. **Unasked findings can be deleted.** An unasked finding has nothing below it, and its probabilities add to 1, so it drops out of the sum.
+2. **Only 288 cases need tracking.** Once the condition and the five mechanisms are fixed, the findings do not depend on each other. There are $`9 \times 2^5 = 288`$ such combinations, and each new answer just multiplies these 288 numbers.
 
 ### A2. The evidence lower bound
 
-Let $z$ stand for all unobserved variables and $x$ for the evidence. For any $q$ with $q\ll p(\cdot\mid x)$,
+*In words:* any guess q at the posterior gives a number that can never exceed the log-probability of the evidence. The shortfall is exactly how far q is from the true posterior.
 
-$$\log p(x)=\mathbb E_q\left[\log\frac{p(x,z)}{q(z)}\right]+\mathbb E_q\left[\log\frac{q(z)}{p(z\mid x)}\right]
-=\underbrace{\mathbb E_{q(z)}[\log p(x,z)]-\mathbb E_{q(z)}[\log q(z)]}_{\mathcal L(q)}+\mathrm{KL}\big(q\thinspace \Vert \thinspace p(\cdot\mid x)\big).$$
+Write $`x`$ for the evidence and $`z`$ for all the unknowns. Let $`q(z)`$ be any distribution that puts weight only where the true posterior does.
 
-The first equality uses $p(x)=p(x,z)/p(z\mid x)$, which holds for every $z$. Since $\mathrm{KL}\ge0$, $\mathcal L(q)\le\log p(x)$, with equality iff $q=p(\cdot\mid x)$. Maximising $\mathcal L$ is therefore the same as minimising the KL divergence, and because we have exact inference the gap $\log p(x)-\mathcal L(q)$ is measured, not just bounded.
+**Step 1.** By the definition of conditional probability, this holds for every $`z`$:
 
-### A3. Mean-field coordinate ascent
+```math
+\log p(x) = \log p(x,z) - \log p(z \mid x)
+```
 
-Take $q(z)=\prod_i q_i(z_i)$. Fix every factor except $q_i$ and collect terms:
+**Step 2.** Add and subtract $`\log q(z)`$:
 
-$$\mathcal L(q)=\sum_{z_i}q_i(z_i)\thinspace \underbrace{\mathbb E_{q_{-i}}[\log p(x,z)]}_{f_i(z_i)}-\sum_{z_i}q_i(z_i)\log q_i(z_i)+\text{const}
-=-\mathrm{KL}\big(q_i\thinspace \Vert \thinspace q_i^\star\big)+\text{const},\qquad q_i^\star(z_i)\propto e^{f_i(z_i)}.$$
+```math
+\log p(x) = \big[\log p(x,z) - \log q(z)\big] + \big[\log q(z) - \log p(z \mid x)\big]
+```
 
-So the unique maximiser in this coordinate is $q_i^\star$, and each update cannot decrease $\mathcal L$. As $\mathcal L\le\log p(x)$, the sequence converges in value. In a Bayesian network only the factors in the Markov blanket of $z_i$ matter:
+**Step 3.** Average both sides over $`q`$. The left side has no $`z`$, so it does not change:
 
-$$f_i(z_i)=\sum_{v:\thickspace z_i\in\lbrace v\rbrace \cup\mathrm{pa}(v)}\mathbb E_{q_{-i}}\big[\log p(v\mid\mathrm{pa}(v))\big]+\text{const}.$$
+```math
+\log p(x) = \underbrace{\mathbb{E}_{q(z)}[\log p(x,z)] - \mathbb{E}_{q(z)}[\log q(z)]}_{\text{the ELBO, } \mathcal{L}(q)} \;+\; \mathrm{KL}\big(q(z) \,\Vert\, p(z \mid x)\big)
+```
 
-$\mathcal L$ is concave in each $q_i$ but not jointly, so the limit may be a local optimum. We use several starts and keep the best.
+**Conclusion.** A KL divergence is never negative, so $`\mathcal{L}(q) \le \log p(x)`$, with equality only when $`q`$ is the true posterior. Making the ELBO larger is therefore the same as making the KL divergence smaller.
 
-**Barren nodes must be removed first.** Suppose $S$ is an unobserved leaf that is kept in $q$. For fixed $q$ on the rest, the best $q(s)\propto\exp\mathbb E_q[\log p(s\mid\mathrm{pa}(S))]$ contributes
+Because we can also compute $`\log p(x)`$ exactly, we can measure the shortfall rather than only bound it.
 
-$$\log\sum_s\exp\mathbb E_q[\log p(s\mid\mathrm{pa}(S))]\thickspace \le\thickspace \log\sum_s\mathbb E_q[p(s\mid\mathrm{pa}(S))]=0$$
+### A3. Mean-field updates
 
-to the ELBO by Jensen's inequality, and strictly less than 0 unless $p(s\mid\mathrm{pa}(S))$ is $q$-almost surely constant. Pruning is exact for the model and can only tighten the bound.
+*In words:* assume the unknowns are independent under q. Then improve one of them at a time, and the ELBO can only go up.
 
-### A4. A structured family
+Assume $`q(z) = \prod_i q_i(z_i)`$.
 
-Let $q(d,z)=q(d)\prod_kq(z_k\mid d)$. Then $\mathcal L(q)=\sum_dq(d)\big[\mathcal L_d-\log q(d)\big]$ with
+**Step 1.** Hold every factor fixed except $`q_i`$. Define the average log-probability seen by $`z_i`$:
 
-$$\mathcal L_d=\mathbb E_{q(z\mid d)}[\log p(x,d,z)]-\sum_k\mathbb E_{q(z_k\mid d)}[\log q(z_k\mid d)].$$
+```math
+f_i(z_i) = \mathbb{E}_{\text{all other factors}}\big[\log p(x,z)\big]
+```
 
-Each $\mathcal L_d$ is a separate mean-field problem over $z$, and the outer maximum is $q(d)=e^{\mathcal L_d}/\sum_{d'}e^{\mathcal L_{d'}}$, which gives $\mathcal L=\log\sum_de^{\mathcal L_d}$. The family contains the mean-field family (take $q(z_k\mid d)=q(z_k)$), so its global optimum is at least as tight. What remains approximate is only the coupling *between mechanisms given the condition*, created by findings with several mechanism parents.
+**Step 2.** The ELBO, viewed as a function of $`q_i`$ alone, is:
 
-### A5. Expected information gain
+```math
+\mathcal{L} = \sum_{z_i} q_i(z_i)\, f_i(z_i) \;-\; \sum_{z_i} q_i(z_i) \log q_i(z_i) \;+\; \text{constant}
+```
 
-The next question maximises the mutual information between the condition and the answer:
+**Step 3.** Define $`q_i^{*}(z_i) = e^{f_i(z_i)} / \sum_{z'} e^{f_i(z')}`$. Substituting it gives:
 
-$$j^\star=\arg\max_jI(D;S_j\mid S_{\text{obs}}=s),\qquad
-I(D;S_j\mid s)=H(D\mid s)-\sum_{a\in\lbrace 0,1\rbrace }p(S_j=a\mid s)\thinspace H(D\mid s,S_j=a).$$
+```math
+\mathcal{L} = -\,\mathrm{KL}\big(q_i \,\Vert\, q_i^{*}\big) + \text{constant}
+```
 
-$H(D\mid s)$ does not depend on $j$, so this is the question with the smallest expected posterior entropy after one more answer. $I\ge0$, so entropy falls in expectation, although a particular answer can raise it.
+**Conclusion.** The best choice is $`q_i = q_i^{*}`$. An update never lowers the ELBO, and the ELBO cannot pass $`\log p(x)`$, so the values converge.
 
-* **Decision-targeted version.** Let $T=u(D)$ be the triage level. As $S_j\to D\to T$ given $s$, data processing gives $I(T;S_j\mid s)\le I(D;S_j\mid s)$. The two criteria can rank questions differently: telling reflux from muscle pain is informative about $D$ and worthless for $T$.
-* **Greedy selection is not optimal in general.** One-step EIG does not anticipate pairs of questions that are only informative together. If the answers were conditionally independent given $D$, $I(D;S_A)$ would be submodular in $A$, and a *fixed* greedy set would reach $1-1/e$ of the best set of its size. Here the latent $Z$ breaks that independence, so we claim no such bound.
-* **Mean-field EIG degenerates if read off naively.** Under $q(d)q(z)$, a finding with $\mathrm{pa}(S_j)\subseteq Z$ has $q(d,s_j)=q(d)\sum_zq(z)p(s_j\mid z)=q(d)q(s_j)$, so its apparent mutual information is exactly 0. `eig_mean_field` therefore refits $q$ for each hypothetical answer.
+Only the tables that mention $`z_i`$ affect $`f_i`$, which keeps each update cheap. The limit may be a local optimum, so the code tries several starting points and keeps the best.
+
+**Unasked findings must be removed first.** Deleting them is harmless for exact inference, but leaving them inside q makes the bound worse.
+
+To see why, let $`S`$ be an unasked finding kept in q, and let P be its parents. After choosing the best $`q(s)`$, it adds this to the ELBO:
+
+```math
+\log \sum_{s} \exp\big(\mathbb{E}_q[\log p(s \mid P)]\big) \;\le\; \log \sum_{s} \mathbb{E}_q\big[p(s \mid P)\big] \;=\; \log 1 = 0
+```
+
+The inequality is Jensen's. The term is zero only if the finding's probability does not vary under q; otherwise it lowers the bound for no benefit.
+
+### A4. A structured approximation
+
+*In words:* keep the link between the condition and each mechanism, and give up only the links between mechanisms.
+
+Assume $`q(d,z) = q(d) \prod_k q(z_k \mid d)`$.
+
+**Step 1.** For each condition $`d`$ on its own, solve a mean-field problem over the mechanisms. Call the best value $`\mathcal{L}_d`$.
+
+**Step 2.** The full ELBO is then:
+
+```math
+\mathcal{L} = \sum_{d} q(d)\,\big[\mathcal{L}_d - \log q(d)\big]
+```
+
+**Step 3.** By the same argument as in A3, the best $`q(d)`$ is proportional to $`e^{\mathcal{L}_d}`$, which gives:
+
+```math
+q(d) = \frac{e^{\mathcal{L}_d}}{\sum_{d'} e^{\mathcal{L}_{d'}}}, \qquad \mathcal{L} = \log \sum_{d} e^{\mathcal{L}_d}
+```
+
+This family includes every mean-field q (set $`q(z_k \mid d) = q(z_k)`$), so its best possible bound is at least as good. The one thing still missing is the dependence between mechanisms, which comes from findings that have two or more mechanism causes.
+
+### A5. Choosing the next question
+
+*In words:* ask the question whose answer is expected to remove the most uncertainty about the condition.
+
+The score of question $`j`$ is the **expected information gain**:
+
+```math
+\text{gain}(j) = H(D \mid s) \;-\; \sum_{a \in \{\text{yes},\,\text{no}\}} P(S_j = a \mid s)\; H(D \mid s, S_j = a)
+```
+
+The first term is today's uncertainty (entropy, in bits). The second is the uncertainty we expect to have after hearing the answer. The first term is the same for every question, so the best question is the one that leaves the least expected uncertainty. This quantity is also called the mutual information $`I(D; S_j \mid s)`$.
+
+*Example.* Two conditions, A and B, are equally likely. A finding is present 90% of the time under A and 10% under B.
+
+- Uncertainty now: 1 bit.
+- Each answer has probability 0.5 and leaves odds of 90 to 10, an entropy of 0.469 bits.
+- Gain: $`1 - 0.469 = 0.531`$ bits.
+
+Three points matter when reading the results.
+
+**Aiming at the triage level.** Let $`T`$ be the triage level, which is determined by $`D`$. A question cannot tell us more about $`T`$ than about $`D`$ (the data processing inequality). The two goals can still rank questions differently: telling reflux from muscle pain says a lot about $`D`$ and nothing about $`T`$.
+
+**Greedy is not optimal.** The method looks one question ahead, so it misses pairs of questions that are useful only together. A known guarantee (within $`1 - 1/e`$ of the best fixed set) needs answers to be independent given $`D`$. The hidden mechanisms break that condition, so we do not claim the guarantee.
+
+**Mean field needs care here.** Under $`q(d)\,q(z)`$, a finding caused only by mechanisms looks independent of $`D`$, so its gain reads as exactly zero. The mean-field policy therefore refits q for each possible answer.
 
 ---
 
 ## Part B. Conformal guarantees
 
-Let $V_i=s(X_i,Y_i)$ for calibration points $i\le n$ and let $V_{n+1}$ belong to the test point. Let $V_{(1)}\le\dots\le V_{(n)}$ be the ordered calibration scores and
+*The idea:* use a set of past patients whose condition is known (the calibration set) to decide how long the list of candidate conditions must be.
 
-$$k=\lceil(n+1)(1-\alpha)\rceil,\qquad\hat q=V_{(k)}\ (\hat q=+\infty\text{ if }k>n),\qquad C(x)=\lbrace y:s(x,y)\le\hat q\rbrace .$$
+Give every calibration patient a score $`V_i`$ for their true condition, and sort the scores from smallest to largest. With error rate α, take the score in position
 
-**Adaptive interviews do not break exchangeability.** The policy is a fixed function of the model and the patient's own answers, chosen without the calibration data. So $(X_i,Y_i)$, transcripts included, are i.i.d. whenever patients are.
+```math
+k = \lceil (n+1)(1-\alpha) \rceil
+```
 
-### B1. Exchangeability quantile lemma
+and call it the threshold $`\hat{q}`$. (If $`k > n`$, the threshold is infinite.) For a new patient, the **prediction set** contains every condition whose score is at most $`\hat{q}`$.
 
-> **Lemma 1.** If $V_1,\dots,V_{n+1}$ are exchangeable, $P(V_{n+1}\le\hat q)\ge1-\alpha$. If they are also almost surely distinct, $P(V_{n+1}\le\hat q)<1-\alpha+\frac1{n+1}$.
+All of Part B before B5 assumes that calibration and new patients are **exchangeable**: shuffling them would not change their joint distribution. Patients drawn independently from one population satisfy this.
 
-*Proof sketch.* If $k>n$ the first claim is trivial. Otherwise let $V^+_{(k)}$ be the $k$-th smallest of all $n+1$ scores. Then
+Adaptive questioning does not break it. The questioning rule is fixed in advance and uses only the patient's own answers, never the calibration data.
 
-$$V_{n+1}\le V_{(k)}\iff V_{n+1}\le V^+_{(k)}.$$
+### B1. The quantile lemma
 
-To see this, note that $V_{n+1}>V_{(k)}$ holds iff at least $k$ calibration scores are strictly below $V_{n+1}$, and this is also when $V_{n+1}$ exceeds the $k$-th smallest of all $n+1$. The right-hand event is symmetric in its treatment of the $n+1$ scores, so by exchangeability its probability is the same for each index $i$. Averaging,
+> **Lemma 1.** A new patient's score is at most $`\hat{q}`$ with probability at least $`1-\alpha`$. If ties have probability zero, this probability is also below $`1-\alpha+\frac{1}{n+1}`$.
 
-$$P(V_{n+1}\le V^+_{(k)})=\mathbb E\Big[\tfrac1{n+1}\sum_{i=1}^{n+1}\mathbf 1\lbrace V_i\le V^+_{(k)}\rbrace \Big]\ge\frac k{n+1}\ge1-\alpha,$$
+*Proof sketch.* If $`k > n`$ the set contains everything, so assume $`k \le n`$. Call the new score $`V_{n+1}`$.
 
-because at least $k$ scores are at most the $k$-th smallest. Without ties exactly $k$ are, and $k<(n+1)(1-\alpha)+1$. $\square$
+1. Compare $`V_{n+1}`$ with the $`k`$-th smallest of the $`n`$ calibration scores, or with the $`k`$-th smallest of all $`n+1`$ scores. The answer is the same: either way, $`V_{n+1}`$ is larger only if at least $`k`$ calibration scores lie strictly below it.
+2. Among all $`n+1`$ scores, exchangeability means each one is equally likely to be the new patient's.
+3. At least $`k`$ of the $`n+1`$ scores are no larger than the $`k`$-th smallest. So the chance that the new one is among them is at least $`k/(n+1)`$.
+4. By the choice of $`k`$, we have $`k/(n+1) \ge 1-\alpha`$. Without ties the count is exactly $`k`$, and $`k < (n+1)(1-\alpha)+1`$ gives the upper bound. ∎
 
-### B2. Coverage given the calibration set is exactly Beta
+*Example.* With $`n = 9`$ and α = 0.1, we get $`k = 9`$. The threshold is the largest calibration score, and a new score falls at or below it 9 times out of 10.
 
-> **Proposition 2.** Let $V_1,\dots,V_{n+1}$ be i.i.d. with continuous CDF $F$ and let $k\le n$. Then
-> $$P(Y_{n+1}\in C(X_{n+1})\mid\text{calibration set})\sim\mathrm{Beta}(k,\thickspace n+1-k).$$
+### B2. Coverage for one calibration set
 
-*Proof.* Given the calibration data, $\hat q$ is fixed and $V_{n+1}\sim F$ independently, so the conditional coverage is $F(V_{(k)})$. As $F$ is continuous, $U_i=F(V_i)$ are i.i.d. uniform, and $F$ preserves order, so $F(V_{(k)})=U_{(k)}$. The $k$-th order statistic of $n$ uniforms has density
+Lemma 1 is an average over calibration sets. In practice you have one, and you want to know how far its coverage can be from the average.
 
-$$\frac{n!}{(k-1)!\thinspace (n-k)!}\thinspace u^{k-1}(1-u)^{n-k},$$
+> **Proposition 2.** Suppose scores are independent draws with a continuous distribution and $`k \le n`$. Then the coverage obtained from one calibration set follows a $`\text{Beta}(k,\; n+1-k)`$ distribution.
 
-which is $\mathrm{Beta}(k,n+1-k)$. $\square$
+*Proof.*
 
-Its mean is $k/(n+1)\in[1-\alpha,\thinspace 1-\alpha+\frac1{n+1})$, in agreement with Lemma 1, and its variance is
+1. Let $`F`$ be the distribution function of a score. Once the calibration set is fixed, the coverage is $`F(\hat{q})`$.
+2. The values $`U_i = F(V_i)`$ are independent and uniform on $`[0,1]`$, because $`F`$ is continuous.
+3. $`F`$ preserves order, so $`F(\hat{q})`$ is the $`k`$-th smallest of the $`U_i`$.
+4. The $`k`$-th smallest of $`n`$ uniform numbers has a $`\text{Beta}(k, n+1-k)`$ distribution:
 
-$$\frac{k(n+1-k)}{(n+1)^2(n+2)}\approx\frac{\alpha(1-\alpha)}n.$$
+```math
+\text{density}(u) = \frac{n!}{(k-1)!\,(n-k)!}\; u^{k-1}\,(1-u)^{n-k} \qquad \blacksquare
+```
 
-The law does not involve $F$, so it is the same for a good or a bad model.
+The mean is $`k/(n+1)`$. The variance is
 
-*Ties.* A Bayesian network posterior takes finitely many values, so $1-p(y\mid x)$ is not continuous. The code adds independent uniform noise of size $10^{-6}$ to every entry of the score matrix. The perturbed score is a legitimate score with a continuous CDF, so the law above is exact for it.
+```math
+\frac{k\,(n+1-k)}{(n+1)^2\,(n+2)} \;\approx\; \frac{\alpha(1-\alpha)}{n}
+```
 
-### B3. Mondrian (class-conditional) validity
+The distribution does not depend on the model at all, so it is the same for a good model and a bad one.
 
-Let $I_y=\lbrace i\le n:Y_i=y\rbrace $, $n_y=|I_y|$, and let $\hat q_y$ be the $\lceil(n_y+1)(1-\alpha_y)\rceil$-th smallest score in $I_y$, or $+\infty$ if that rank exceeds $n_y$. Set $C(x)=\lbrace y:s(x,y)\le\hat q_y\rbrace $.
+*Example.* With $`n = 200`$ and α = 0.1: $`k = 181`$, so coverage follows Beta(181, 20). Its mean is 0.9005 and its standard deviation is 0.0211. `figures/fig6_beta_coverage_law.png` compares this curve with 1,000 simulated calibration sets.
 
-> **Theorem 3.** If $(X_i,Y_i)_{i\le n+1}$ are exchangeable, then $P(Y_{n+1}\in C(X_{n+1})\mid Y_{n+1}=y)\ge1-\alpha_y$ for every $y$ with $P(Y=y)>0$, for every sample size.
+**Handling ties.** A Bayesian network can only produce finitely many probabilities, so scores repeat. The code adds uniform noise of size $`10^{-6}`$ to each score. The noisy score is still a valid score and is continuous, so the proposition applies to it exactly.
 
-*Proof.* Condition on the full label vector $(Y_1,\dots,Y_{n+1})$ with $Y_{n+1}=y$. Any permutation of the indices $I_y\cup\lbrace n+1\rbrace $ leaves this vector unchanged, so by exchangeability the scores $\lbrace V_i:i\in I_y\cup\lbrace n+1\rbrace \rbrace $ are exchangeable given it. Lemma 1 applied to these $n_y+1$ scores gives $P(V_{n+1}\le\hat q_y\mid Y_{1:n+1})\ge1-\alpha_y$. On $\lbrace Y_{n+1}=y\rbrace $, the event $Y_{n+1}\in C(X_{n+1})$ is exactly $V_{n+1}\le\hat q_y$. Average over the other labels. $\square$
+### B3. One guarantee per condition (Mondrian)
 
-> **Corollary 4 (minimum stratum size).** $\hat q_y$ is finite iff $n_y\ge\lceil1/\alpha_y\rceil-1$.
+A single threshold can give 90% coverage overall while failing badly on a rare condition. The fix is one threshold per condition.
 
-*Proof.* As $n_y$ is an integer, $\lceil(n_y+1)(1-\alpha_y)\rceil\le n_y$ iff $(n_y+1)(1-\alpha_y)\le n_y$, iff $n_y+1\ge1/\alpha_y$. As $n_y+1$ is an integer, this holds iff $n_y+1\ge\lceil1/\alpha_y\rceil$. $\square$
+For condition $`y`$, let $`n_y`$ be the number of calibration patients who have it, and $`\alpha_y`$ its allowed error rate. Its threshold $`\hat{q}_y`$ is the score in position $`\lceil (n_y+1)(1-\alpha_y) \rceil`$ among those patients, or infinity if there are not that many. Condition $`y`$ is in the set when the new patient's score for it is at most $`\hat{q}_y`$.
 
-For $\alpha_y=0.1$ this is 9 and for $\alpha_y=0.05$ it is 19. Below it the guarantee still holds, but only because class $y$ enters *every* prediction set. The code computes the rank in rational arithmetic, since floating-point rounding of $(n+1)(1-\alpha)$ can move it by one.
+> **Theorem 3.** For every condition that can occur, patients who truly have it find it in their set with probability at least $`1-\alpha_y`$. This holds for any sample size.
 
-### B4. Conformal risk control for under-triage
+*Proof.*
 
-Let $u:\lbrace 1,\dots,K\rbrace \to\lbrace 0,1,2\rbrace $ be the urgency of each condition. For $\lambda\in[0,1]$ define
+1. Fix the true condition of every patient, calibration and new, and suppose the new patient has $`y`$.
+2. Look only at the patients with condition $`y`$: the $`n_y`$ calibration ones and the new one. Shuffling them changes no labels, so their scores are still exchangeable.
+3. Apply Lemma 1 to these $`n_y+1`$ scores. The new score is at most $`\hat{q}_y`$ with probability at least $`1-\alpha_y`$.
+4. That is the same as saying $`y`$ is in the set. Averaging over the other patients' conditions keeps the bound. ∎
 
-$$C_\lambda(x)=\lbrace y:p(y\mid x)\ge1-\lambda\rbrace \cup\lbrace \hat y(x)\rbrace ,\qquad a_\lambda(x)=\max_{y\in C_\lambda(x)}u(y),\qquad
-L_{\text{under}}(\lambda)=\frac{\big(u(Y)-a_\lambda(X)\big)_+}{2},$$
+> **Corollary 4 (smallest useful group).** The threshold is finite exactly when $`n_y \ge \lceil 1/\alpha_y \rceil - 1`$.
 
-where $\hat y(x)$ is the most probable condition. The action is to triage at the most urgent condition not ruled out.
+*Proof.* The threshold is finite when the position fits inside the group. Because $`n_y`$ is a whole number, the rounding can be dropped:
 
-> **Proposition 5.** For every $(x,y)$, $\lambda\mapsto L_{\text{under}}(\lambda)$ is (i) non-increasing, (ii) right-continuous, (iii) in $[0,1]$, and (iv) zero at $\lambda=1$.
+```math
+\lceil (n_y+1)(1-\alpha_y) \rceil \le n_y
+\iff (n_y+1)(1-\alpha_y) \le n_y
+\iff 1 \le \alpha_y\,(n_y+1)
+\iff n_y \ge \frac{1}{\alpha_y} - 1 \qquad \blacksquare
+```
 
-*Proof.* (i) If $\lambda\le\lambda'$ then $C_\lambda(x)\subseteq C_{\lambda'}(x)$. A maximum over a larger set is no smaller, so $a_\lambda\le a_{\lambda'}$, and $t\mapsto(u(y)-t)_+$ is non-increasing. (ii) Each membership indicator $\mathbf 1\lbrace \lambda\ge1-p(y\mid x)\rbrace $ is right-continuous, and $L_{\text{under}}$ is a function of finitely many of them. (iii) $0\le u\le2$. (iv) $C_1(x)$ contains every condition, so $a_1(x)=2$. $\square$
+Since $`n_y`$ is a whole number, the last condition is the same as $`n_y \ge \lceil 1/\alpha_y \rceil - 1`$.
 
-> **Theorem 6** (Angelopoulos et al. 2024). Let $\hat R_n(\lambda)=\frac1n\sum_iL_i(\lambda)$ and $\hat\lambda=\inf\lbrace \lambda:\frac n{n+1}\hat R_n(\lambda)+\frac1{n+1}\le\alpha\rbrace $. If the $L_i$ are exchangeable and satisfy Proposition 5, and $\alpha\ge\frac1{n+1}$, then $\mathbb E[L_{n+1}(\hat\lambda)]\le\alpha$.
+*Example.* α = 0.1 needs at least 9 patients with that condition, and α = 0.05 needs 19. With fewer, the guarantee still holds, but only because that condition is put into *every* set.
 
-*Proof.* Let $\hat R_{n+1}$ include the test loss and $\hat\lambda'=\inf\lbrace \lambda:\hat R_{n+1}(\lambda)\le\alpha\rbrace $. Since $L_{n+1}\le1$, $\hat R_{n+1}(\lambda)\le\frac n{n+1}\hat R_n(\lambda)+\frac1{n+1}$, so $\hat\lambda'\le\hat\lambda$, and by monotonicity $L_{n+1}(\hat\lambda)\le L_{n+1}(\hat\lambda')$. Now $\hat\lambda'$ is a symmetric function of $L_1,\dots,L_{n+1}$, so by exchangeability $\mathbb E[L_{n+1}(\hat\lambda')]=\mathbb E[\hat R_{n+1}(\hat\lambda')]\le\alpha$, where the last step uses right-continuity. The condition $\alpha\ge1/(n+1)$ makes the set defining $\hat\lambda$ non-empty, since the risk is 0 at $\lambda=1$. $\square$
+The code computes the position with exact fractions, because floating-point rounding can shift it by one.
 
-* Monotonicity is essential, and it depends on the action rule. Over-triage *increases* with $\lambda$, so the same procedure would not control it, nor a weighted sum of the two losses.
-* The code searches a finite grid that includes $\lambda=1$. The proof holds on a grid with $\inf$ replaced by $\min$.
-* When even the most probable label meets the target, $\hat\lambda=0$ and the risk is strictly below $\alpha$. This happens at $\alpha=0.1$ in `fig7`.
+### B4. Controlling under-triage
 
-### B5. Weighted exchangeability and covariate shift
+*In words:* limit how often, and how badly, patients are sent to a lower level of care than they need.
 
-Calibration points come from $P=P_X\times P_{Y\mid X}$ and the test point from $\tilde P=\tilde P_X\times P_{Y\mid X}$, with $\tilde P_X\ll P_X$ and $w=d\tilde P_X/dP_X$. The conditional $P_{Y\mid X}$ is shared.
+Each condition has an urgency $`u`$: 0 routine, 1 urgent, 2 emergent. A setting λ between 0 and 1 controls caution:
 
-> **Lemma 7** (Tibshirani et al. 2019). Let $E$ be the event that the unordered set of the $n+1$ points equals $\lbrace (x_i,y_i)\rbrace _{i\le n+1}$, with distinct scores $v_i$. Then $P(V_{n+1}=v_i\mid E)=p_i:=w(x_i)\big/\sum_{j=1}^{n+1}w(x_j)$.
+1. Keep every condition with probability at least $`1-\lambda`$, plus the most probable one.
+2. Triage at the highest urgency among the kept conditions. Call this level $`a_\lambda`$.
 
-*Proof.* The joint density of the data with respect to $P^{n+1}$ is $w(X_{n+1})$, as only the last point is reweighted. Given $E$, the probability that point $i$ is last is proportional to the sum of that density over orderings with $i$ in the last place, which is $n!\thinspace w(x_i)$. Normalise. $\square$
+The loss is how many levels too low we went, scaled to lie between 0 and 1:
 
-Hence, with $\hat q(x)$ the $(1-\alpha)$ quantile of $\sum_{i\le n}p_i\delta_{V_i}+p_{n+1}\delta_{+\infty}$,
+```math
+L(\lambda) = \frac{\max\big(u(\text{true condition}) - a_\lambda,\; 0\big)}{2}
+```
 
-$$P_{\tilde P}\big(Y_{n+1}\in\lbrace y:s(X_{n+1},y)\le\hat q(X_{n+1})\rbrace \big)\ge1-\alpha .$$
+> **Proposition 5.** For every patient, $`L(\lambda)`$ never increases as λ grows, lies between 0 and 1, is right-continuous, and equals 0 at λ = 1.
 
-As in Lemma 1, moving the test atom to $+\infty$ does not change whether $V_{n+1}$ is at or below the quantile. Taking $w\equiv1$ recovers split conformal prediction.
+*Proof.*
 
-**The weight depends only on the risk-factor roots.** We shift the marginals of root variables. Given $R$, the law of the transcript and the condition is the same in both populations, so $w(X)=\tilde p(R)/p(R)$ exactly, even though $X$ includes an adaptively collected transcript. Estimated weights are the odds of a logistic classifier between the two populations. They are needed only up to scale, because $p_i$ is self-normalised.
+- **Never increases.** A larger λ lowers the bar, so the kept list can only grow. The highest urgency in a longer list cannot be lower, so the shortfall cannot be larger.
+- **Between 0 and 1.** Urgency runs from 0 to 2, and the shortfall is divided by 2.
+- **Right-continuous.** A condition joins the list exactly at $`\lambda = 1 - \text{its probability}`$ and stays for all larger λ.
+- **Zero at λ = 1.** The bar is 0, so every condition is kept and the level is 2. ∎
 
-### B6. Why Kish's effective sample size governs the spread
+> **Theorem 6** (Angelopoulos et al., 2024). Choose the smallest λ for which the corrected calibration risk is at most α:
+> ```math
+> \frac{n}{n+1}\,\hat{R}(\lambda) + \frac{1}{n+1} \;\le\; \alpha
+> ```
+> Here $`\hat{R}(\lambda)`$ is the average loss on the calibration set. Then a new patient's expected loss is at most α, provided $`\alpha \ge \frac{1}{n+1}`$.
 
-Let $\hat F_w(t)=\sum_iw_i\mathbf 1\lbrace V_i\le t\rbrace /\sum_iw_i$ estimate the target CDF $\tilde F(t)=\mathbb E_P[w\thinspace \mathbf 1\lbrace V\le t\rbrace ]$, and let $q$ be the target quantile, $\tilde F(q)=1-\alpha$. When $p_{n+1}$ is negligible, $\hat F_w(\hat q)\approx1-\alpha$, and by the Bahadur expansion the coverage given the calibration set satisfies
+*Proof.* Call the chosen value $`\hat{\lambda}`$.
 
-$$\tilde F(\hat q)-(1-\alpha)\approx-\big(\hat F_w(q)-\tilde F(q)\big).$$
+1. Imagine we could also see the new patient's loss, and picked the smallest λ whose average over all $`n+1`$ patients is at most α. Call it $`\lambda'`$.
+2. The new loss is at most 1. So the average over $`n+1`$ patients is never above the corrected risk, and therefore $`\lambda' \le \hat{\lambda}`$.
+3. The loss never increases with λ, so the new patient's loss at $`\hat{\lambda}`$ is no larger than at $`\lambda'`$.
+4. $`\lambda'`$ treats all $`n+1`$ patients alike. By exchangeability the new patient is a typical one of them, so their expected loss equals the expected average at $`\lambda'`$, which is at most α. (Right-continuity ensures the average at $`\lambda'`$ itself is at most α.) ∎
 
-The delta method for a ratio of means, with $\mathbb E_P[w]=1$ and $B=\mathbf 1\lbrace V\le q\rbrace $, gives
+*Example.* With $`n = 1000`$ and α = 0.02, the average calibration loss may be at most $`(0.02 \times 1001 - 1)/1000 = 0.01902`$. The measured test loss at this setting is in the README results table.
 
-$$\mathrm{Var}\big(\tilde F(\hat q)\big)\approx\frac{\mathbb E_P\big[w^2(B-(1-\alpha))^2\big]}n .\tag{sandwich}$$
+Two warnings:
 
-If $w$ is independent of $B$ under $P$, then $\mathbb E_P[(B-(1-\alpha))^2]=\alpha(1-\alpha)$ and
+- The result needs a loss that never increases with λ. **Over**-triage *increases* with λ, so this method cannot control it, nor a weighted sum of the two losses.
+- The code searches a fixed list of λ values that includes 1. The proof works the same way on such a list.
+- When simply acting on the most probable condition already meets α, the method changes nothing and the risk ends up below α. This is what happens in most calibration draws at α = 0.1.
 
-$$\mathrm{Var}\big(\tilde F(\hat q)\big)\approx\frac{\mathbb E_P[w^2]}n\thinspace \alpha(1-\alpha)\approx\frac{\alpha(1-\alpha)}{n_{\text{eff}}},\qquad n_{\text{eff}}=\frac{(\sum_iw_i)^2}{\sum_iw_i^2}.$$
+### B5. When the patient mix changes
 
-This is the Beta variance of Proposition 2 with $n$ replaced by $n_{\text{eff}}$. By Cauchy–Schwarz $n_{\text{eff}}\le n$, with equality iff the weights are equal.
+Suppose a new hospital sees a different mix of patients, but a patient with a given interview has the same chance of each condition as before. This is called **covariate shift**.
 
-*This is an approximation, not an identity.* Without independence, $(B-(1-\alpha))^2\le(1-\alpha)^2$ for $\alpha\le\frac12$ still gives $\mathrm{Var}\lesssim(1-\alpha)^2/n_{\text{eff}}$, so $n_{\text{eff}}$ always sets the *rate*, but the constant can differ. `fig4` plots the observed spread against both formulas.
+Calibration interviews follow $`P(x)`$ and new ones follow $`\tilde{P}(x)`$. Each interview gets a weight saying how much more common it is at the new site:
+
+```math
+w(x) = \frac{\tilde{P}(x)}{P(x)}
+```
+
+This needs every kind of new patient to be possible in the calibration population.
+
+> **Lemma 7** (weighted exchangeability; Tibshirani et al., 2019). Suppose we are told the $`n+1`$ patients and their scores, but not which one is new. Then the chance that patient $`i`$ is the new one is
+> ```math
+> p_i = \frac{w(x_i)}{\sum_{j=1}^{n+1} w(x_j)}
+> ```
+
+*Proof.* Only the new patient comes from the shifted population, so the probability of any particular ordering is proportional to the weight of whoever is last. Patient $`i`$ is last in $`n!`$ orderings, so their total is proportional to $`n!\, w(x_i)`$. Divide by the sum over all patients. ∎
+
+**The method.** Place weight $`p_i`$ on each calibration score and the new patient's weight on +∞. Take the threshold to be the smallest score at which the running total of weight reaches $`1-\alpha`$. The same argument as Lemma 1 then gives coverage of at least $`1-\alpha`$ at the new site. With all weights equal, this is the ordinary method.
+
+**In this project** only age and immobilisation shift. Everything that happens after the intake form follows the same rules at both sites. So the weight depends only on those two facts, even though the interview is adaptive.
+
+When the true weights are unknown, the code estimates them with a logistic regression that tells the two sites apart. Only relative sizes matter, since the weights are divided by their total.
+
+### B6. Why the effective sample size matters
+
+*In words:* weighting makes some calibration patients count for much more than others, so the threshold behaves as if there were fewer of them.
+
+Kish's **effective sample size** measures how many:
+
+```math
+n_{\text{eff}} = \frac{\big(\sum_i w_i\big)^2}{\sum_i w_i^2}
+```
+
+It equals $`n`$ when all weights are equal and is smaller otherwise.
+
+This section is a large-sample approximation, not an exact result. Let $`q`$ be the true threshold at the new site, and let $`B`$ be 1 if a calibration score is at most $`q`$ and 0 if not. Scale the weights to average 1, and assume the new patient's own weight is tiny compared with the total.
+
+**Step 1.** The error in coverage is, to first order, the error in the weighted fraction of scores below $`q`$.
+
+**Step 2.** The variance of that weighted fraction is approximately
+
+```math
+\mathrm{Var}(\text{coverage}) \;\approx\; \frac{\mathbb{E}\big[w^2\,(B - (1-\alpha))^2\big]}{n}
+```
+
+**Step 3.** If the weights are unrelated to whether a score falls below $`q`$, the two parts separate:
+
+```math
+\mathrm{Var}(\text{coverage}) \;\approx\; \frac{\mathbb{E}[w^2]}{n}\;\alpha(1-\alpha) \;\approx\; \frac{\alpha(1-\alpha)}{n_{\text{eff}}}
+```
+
+This is the variance from B2 with $`n`$ replaced by $`n_{\text{eff}}`$.
+
+If the weights *are* related to the errors, the constant can differ. For α ≤ 0.5 the variance is still at most about $`(1-\alpha)^2 / n_{\text{eff}}`$. `figures/fig4` plots the observed spread against the prediction.
+
+*Example.* With α = 0.1 and $`n_{\text{eff}} = 160`$, the predicted standard deviation is $`\sqrt{0.09/160} = 0.024`$.
 
 ---
 
 ## Part C. Limitations and failure modes
 
-**C1. Concept drift breaks exchangeability.** If $P_{Y\mid X}$ changes after calibration, neither Lemma 1 nor Lemma 7 applies, and no function of $X$ can repair it. Let $F$ and $G$ be the score CDFs before and after the change. Given the calibration set,
+**C1. The link between interview and condition can change.** This is *concept drift*. Neither Lemma 1 nor Lemma 7 applies, and reweighting cannot repair it. The loss in coverage is no larger than the total variation distance between the old and new distributions, but it cannot be detected without new labelled patients. Our drift experiments use random changes, so they show typical losses, not the worst case.
 
-$$\big|G(\hat q)-F(\hat q)\big|\le\sup_t|G(t)-F(t)|\le\mathrm{TV}(P_{XY},\tilde P_{XY}).$$
+**C2. New kinds of patients.** Weighting needs calibration patients of every kind seen at the new site. Suppose a share δ of new patients has none. There are two options:
 
-The loss is thus bounded by the size of the drift, but it cannot be detected without fresh labels. In our experiments drift is a random perturbation of every conditional table, so the reported losses are averages over random drifts and not a worst case.
+- Give them infinite weight. They receive every condition. Coverage is valid, at least $`(1-\delta)(1-\alpha)+\delta`$, but the answer is useless for them.
+- Cap or extrapolate the weight. The sets look informative, but nothing guarantees them for this group, and the calibration data cannot show whether they are right.
 
-**C2. Density-ratio support mismatch.** Lemma 7 needs $\tilde P_X\ll P_X$. If a fraction $\delta$ of target patients comes from a region with no calibration data, $w$ is infinite there. Two responses are possible:
+A falling effective sample size is the early warning. Estimated weights add error that the guarantee does not cover.
 
-* *Infinite weight.* Those patients get the full label set. Coverage is valid, at least $(1-\delta)(1-\alpha)+\delta$, but the sets say nothing.
-* *Clipped or extrapolated weight.* The sets look informative, but the guarantee for the region is gone. Coverage there may happen to be close to nominal, as in our simulation, and nothing in the calibration data can confirm it.
+**C3. Rare conditions make Mondrian sets cautious.** Below the minimum size in Corollary 4, the condition appears in every set. Just above it, the guarantee is meaningful but unstable: with 9 patients and α = 0.1, coverage follows Beta(9, 1), with a standard deviation of about 0.09. Merging rare conditions helps, but the guarantee then applies only to the merged group.
 
-Before support fails, the warning sign is a falling $n_{\text{eff}}$. Estimated weights add a further error that the finite-sample guarantee does not cover.
+**C4. Guarantees are averages.** Lemma 1 and Theorem 6 average over patients and calibration sets. Theorem 3 holds per condition, not per patient. None of them says how reliable the answer is for one particular person. If you need a high-probability statement about *one* calibration set, use the Beta law in B2 and choose a larger $`k`$.
 
-**C3. Small strata make Mondrian sets conservative.** With $n_y<\lceil1/\alpha_y\rceil-1$ class $y$ is in every set. Just above the threshold the guarantee is informative but unstable: at $n_y=9$ and $\alpha_y=0.1$, coverage given the calibration set is $\mathrm{Beta}(9,1)$, whose standard deviation is about 0.09. Average over-coverage is $\lceil(n_y+1)(1-\alpha_y)\rceil/(n_y+1)-(1-\alpha_y)<1/(n_y+1)$. Merging classes lowers this cost, but then the guarantee holds only for the merged group.
+**C5. Information gain follows the model, including its mistakes.** A rare condition adds little entropy, so questions about it come late, however dangerous it is. Low entropy means the model is confident, not that it is right.
 
-**C4. Guarantees are marginal.** Lemma 1 and Theorem 6 average over patients and calibration sets. Theorem 3 also conditions on the true class, but not on $X$. None of them speaks about an individual patient. A decision-maker who needs a high-probability statement about *one* calibration set should use the Beta law and choose $k$ larger.
+**C6. Mean field is overconfident.** Minimising the KL divergence from q to the posterior penalises q for putting weight where the posterior has little. So q tends to settle on one explanation when the truth leaves the condition and the mechanisms tangled together.
 
-**C5. EIG inherits the model's errors and its priorities.** A rare condition carries little entropy, so EIG postpones questions about it, however dangerous it is. Entropy also measures the model's confidence, not its correctness: a wrong model can become confidently wrong. Compare entropy with accuracy, never on its own.
-
-**C6. Mean field is overconfident.** Minimising $\mathrm{KL}(q\Vert p)$ penalises mass where $p$ is small, so $q$ concentrates on one explanation when the posterior couples $D$ and $Z$.
-
-**C7. The simulation is synthetic.** All probabilities are author-specified, patients answer truthfully, and exactly one condition is present.
+**C7. The data are synthetic.** All probabilities were written by the author, simulated patients answer truthfully, and each has exactly one condition.
 
 ---
 
 ## References
 
-- Vovk, Gammerman, Shafer (2005). *Algorithmic Learning in a Random World.* Springer.
-- Vovk (2012). Conditional validity of inductive conformal predictors. *ACML.*
-- Sadinle, Lei, Wasserman (2019). Least ambiguous set-valued classifiers with bounded error levels. *JASA* 114(525).
-- Tibshirani, Foygel Barber, Candès, Ramdas (2019). Conformal prediction under covariate shift. *NeurIPS.*
-- Romano, Sesia, Candès (2020). Classification with valid and adaptive coverage. *NeurIPS.*
-- Angelopoulos, Bates, Malik, Jordan (2021). Uncertainty sets for image classifiers using conformal prediction. *ICLR.*
-- Angelopoulos, Bates, Fisch, Lei, Schuster (2024). Conformal risk control. *ICLR.*
-- Lindley (1956). On a measure of the information provided by an experiment. *Ann. Math. Statist.* 27(4).
-- Jordan, Ghahramani, Jaakkola, Saul (1999). An introduction to variational methods for graphical models. *Machine Learning* 37.
+- Vovk, V., Gammerman, A., and Shafer, G. (2005). *Algorithmic Learning in a Random World.* Springer.
+- Vovk, V. (2012). Conditional validity of inductive conformal predictors. *ACML.*
+- Sadinle, M., Lei, J., and Wasserman, L. (2019). Least ambiguous set-valued classifiers with bounded error levels. *JASA*, 114(525).
+- Tibshirani, R. J., Foygel Barber, R., Candès, E. J., and Ramdas, A. (2019). Conformal prediction under covariate shift. *NeurIPS.*
+- Romano, Y., Sesia, M., and Candès, E. J. (2020). Classification with valid and adaptive coverage. *NeurIPS.*
+- Angelopoulos, A. N., Bates, S., Malik, J., and Jordan, M. I. (2021). Uncertainty sets for image classifiers using conformal prediction. *ICLR.*
+- Angelopoulos, A. N., Bates, S., Fisch, A., Lei, L., and Schuster, T. (2024). Conformal risk control. *ICLR.*
+- Lindley, D. V. (1956). On a measure of the information provided by an experiment. *Ann. Math. Statist.*, 27(4).
+- Jordan, M. I., Ghahramani, Z., Jaakkola, T. S., and Saul, L. K. (1999). An introduction to variational methods for graphical models. *Machine Learning*, 37.
