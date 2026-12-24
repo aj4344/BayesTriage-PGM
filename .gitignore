@@ -9,3 +9,6 @@ report/*.bbl
 report/*.blg
 report/*.log
 report/*.out
+
+# Raw CDC data: never committed (see PROTOCOL.md).
+data/

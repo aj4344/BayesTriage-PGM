@@ -1,0 +1,123 @@
+{
+ "source": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/dataset_documentation/nhamcs/stata/ed2022-stata.zip",
+ "zip_sha256": "aa32e635ef9564b1c8e03cea16c87ec2ed02e9a928d22a257df18100a38ad683",
+ "facts": {
+  "visits": 16025,
+  "visits_with_triage_level": 10207,
+  "hospitals_with_triage_level": 147,
+  "visits_by_level_1_to_5": [
+   139,
+   1595,
+   5340,
+   2826,
+   307
+  ],
+  "excluded_triage_codes": {
+   "-9": 364,
+   "-8": 3788,
+   "0": 587,
+   "7": 1079
+  },
+  "pain_not_recorded_percent_all_visits": 44.0,
+  "temperature_recorded_range": [
+   896,
+   1056
+  ],
+  "pulse_998_all_visits": 88,
+  "age_imputed_all_visits": 2
+ },
+ "flow": [
+  [
+   "All visits",
+   16025,
+   0
+  ],
+  [
+   "Triage level blank",
+   15661,
+   364
+  ],
+  [
+   "Triage level unknown",
+   11873,
+   3788
+  ],
+  [
+   "No triage reported",
+   11286,
+   587
+  ],
+  [
+   "Department does not do nursing triage",
+   10207,
+   1079
+  ],
+  [
+   "Age imputed",
+   10206,
+   1
+  ],
+  [
+   "Under 18",
+   8160,
+   2046
+  ]
+ ],
+ "analysis_sample": {
+  "visits": 8160,
+  "hospitals": 147,
+  "visits_by_label": {
+   "routine": 2145,
+   "urgent": 4493,
+   "emergent": 1522
+  }
+ },
+ "not_recorded_percent": {
+  "age": 0.0,
+  "ambulance": 1.8,
+  "reason": 0.0,
+  "resp_rate": 1.9,
+  "spo2": 1.6,
+  "sbp": 1.3,
+  "pulse": 1.8,
+  "temp": 3.0,
+  "pain": 25.2,
+  "seen72": 6.6,
+  "second_reason": 0.0,
+  "alcohol": 1.2,
+  "dementia": 1.2,
+  "asthma": 1.2,
+  "cancer": 1.2,
+  "stroke_tia": 1.2,
+  "kidney_disease": 1.2,
+  "copd": 1.2,
+  "chf": 1.2,
+  "coronary_disease": 1.2,
+  "depression": 1.2,
+  "diabetes": 1.2,
+  "esrd": 1.2,
+  "clot_history": 1.2,
+  "hiv": 1.2,
+  "high_lipids": 1.2,
+  "hypertension": 1.2,
+  "obesity": 1.2,
+  "sleep_apnoea": 1.2,
+  "osteoporosis": 1.2,
+  "substance_use": 1.2
+ },
+ "reason_groups": {
+  "General symptoms": 1240,
+  "Psychological and mental symptoms": 341,
+  "Nervous system symptoms": 559,
+  "Cardiovascular and lymphatic symptoms": 95,
+  "Eye and ear symptoms": 162,
+  "Respiratory symptoms": 839,
+  "Digestive symptoms": 1260,
+  "Genitourinary symptoms": 363,
+  "Skin, nail and hair symptoms": 121,
+  "Musculoskeletal symptoms": 1151,
+  "Disease module": 504,
+  "Injuries and adverse effects": 1085,
+  "Other": 440
+ }
+}
