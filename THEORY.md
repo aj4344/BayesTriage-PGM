@@ -402,7 +402,7 @@ A falling effective sample size is the early warning. Estimated weights add erro
 
 **C6. Mean field is overconfident.** Minimising the KL divergence from q to the posterior penalises q for putting weight where the posterior has little. So q tends to settle on one explanation when the truth leaves the condition and the mechanisms tangled together.
 
-**C7. The data are synthetic.** All probabilities were written by the author, simulated patients answer truthfully, and each has exactly one condition.
+**C7. The two studies have different limits.** In the simulated study the probabilities were written by hand and each patient has exactly one condition; answers are truthful except in the wrong-answer experiment. In the study on real visits the label is a nurse's decision, not the true urgency, and an answer exists only if staff recorded it. We treat unrecorded values as missing at random, which may not hold.
 
 ---
 

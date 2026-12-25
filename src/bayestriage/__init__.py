@@ -1,4 +1,4 @@
-"""BayesTriage-PGM: a research benchmark on synthetic patients. Not a medical device."""
+"""BayesTriage-PGM: research code for real emergency visits and simulated patients. Not a medical device."""
 
 from .clinical import CONDITIONS, FINDINGS, RISKS, TRIAGE_LEVELS, URGENCY, build_network
 from .engine import DiagnosticEngine
