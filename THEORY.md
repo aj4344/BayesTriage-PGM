@@ -19,6 +19,10 @@ Every result starts with a plain statement of what it says. The derivation follo
 | Under-triage risk control | [B4](#b4-controlling-under-triage) | `conformal.py` | `test_under_triage_loss_monotone_and_bounded`, `test_crc_controls_expected_risk` |
 | Covariate shift | [B5](#b5-when-the-patient-mix-changes) | `conformal.py` | `test_weighted_conformal_recovers_known_shift` |
 | Effective sample size | [B6](#b6-why-the-effective-sample-size-matters) | `conformal.py` | `figures/fig4` |
+| Smoothed estimates | [D1](#d1-why-the-smoothed-estimate-is-a-posterior-mean) | `realdata/learn.py` | `test_smoothed_probabilities_match_a_hand_computed_example` |
+| Chow-Liu tree | [D2](#d2-why-the-chow-liu-tree-fits-the-training-data-best) | `realdata/learn.py` | `test_tree_is_the_best_of_all_spanning_trees`, `test_tree_has_the_highest_training_likelihood_on_complete_data` |
+| Information gain in a learned network | [D3](#d3-information-gain-is-mutual-information-and-greedy-can-lose) | `realdata/ask.py` | `test_information_gain_is_the_expected_drop_in_entropy`, `test_fast_inference_agrees_with_variable_elimination` |
+| Visits from one hospital | [D4](#d4-visits-from-one-hospital-are-not-independent) | `realdata/split.py` | `test_no_hospital_is_in_two_splits` |
 
 The source files are in `src/bayestriage`, and the tests are in `tests`.
 
@@ -310,7 +314,7 @@ L(\lambda) = \frac{\max\big(u(\text{true condition}) - a_\lambda,\; 0\big)}{2}
 3. The loss never increases with λ, so the new patient's loss at $`\hat{\lambda}`$ is no larger than at $`\lambda'`$.
 4. $`\lambda'`$ treats all $`n+1`$ patients alike. By exchangeability the new patient is a typical one of them, so their expected loss equals the expected average at $`\lambda'`$, which is at most α. (Right-continuity ensures the average at $`\lambda'`$ itself is at most α.) ∎
 
-*Example.* With $`n = 1000`$ and α = 0.02, the average calibration loss may be at most $`(0.02 \times 1001 - 1)/1000 = 0.01902`$. The measured test loss at this setting is in the README results table.
+*Example.* With $`n = 1000`$ and α = 0.02, the average calibration loss may be at most $`(0.02 \times 1001 - 1)/1000 = 0.01902`$. The README shows the measured test loss at this setting, next to the share of emergent patients still rated too low. That share is much larger than α, because the loss is averaged over all patients and most are not emergent.
 
 Two warnings:
 
@@ -402,6 +406,128 @@ A falling effective sample size is the early warning. Estimated weights add erro
 
 ---
 
+## Part D. Learning from real visits
+
+Parts A to C use a network written by hand. The study on real visits learns its network from records instead. This part covers the learning, the choice of the next item, and why visits from one hospital need care. Here $`Y`$ is the triage level a nurse assigned (routine, urgent or emergent), and $`X_1, X_2, \dots`$ are the inputs, such as age band and pulse band.
+
+### D1. Why the smoothed estimate is a posterior mean
+
+*In words:* adding $`a`$ to every count is the same as starting with a mild belief that all values are equally likely, then averaging over what the data leave open.
+
+Take one row of one table: an input with $`m`$ values and unknown probabilities $`p_1, \dots, p_m`$. Suppose value $`v`$ was seen $`n_v`$ times, $`n`$ times in total.
+
+**Step 1.** The prior belief is a Dirichlet distribution with the same strength $`a`$ for every value:
+
+```math
+\text{prior}(p) \;\propto\; \prod_{v=1}^{m} p_v^{\,a-1}
+```
+
+**Step 2.** The probability of the data is $`\prod_v p_v^{\,n_v}`$. Multiply the two:
+
+```math
+\text{posterior}(p) \;\propto\; \prod_{v=1}^{m} p_v^{\,n_v + a - 1}
+```
+
+This is again a Dirichlet distribution, now with strengths $`b_v = n_v + a`$. Their sum is $`n + ma`$.
+
+**Step 3.** The mean of a Dirichlet distribution follows from its normalising constant, $`\prod_v \Gamma(b_v) \,/\, \Gamma(\sum_v b_v)`$. Multiplying the density by $`p_v`$ raises $`b_v`$ by 1, and $`\Gamma(b+1) = b\,\Gamma(b)`$, so everything cancels except:
+
+```math
+\mathbb{E}[p_v \mid \text{data}] = \frac{b_v}{\sum_u b_u} = \frac{n_v + a}{n + ma} \qquad \blacksquare
+```
+
+*Example.* An input with two values was seen 2 times and 1 time, and $`a = 1`$. The estimates are $`3/5`$ and $`2/5`$, instead of the raw $`2/3`$ and $`1/3`$. With no data at all they would be $`1/2`$ each. No probability is ever zero, so one unusual reading cannot rule out a level.
+
+### D2. Why the Chow-Liu tree fits the training data best
+
+*In words:* naive Bayes assumes the inputs are unrelated once the level is known. The tree lets each input also depend on one other input. The best tree is the one that joins the pairs with the most left to say about each other.
+
+Let input $`i`$ have tree parent $`\pi(i)`$. For now, assume every record is complete and the tables are the plain training frequencies.
+
+**Step 1.** The average training log-likelihood per record is:
+
+```math
+\frac{1}{n}\log \text{likelihood} = -H(Y) - \sum_{i} H\big(X_i \mid X_{\pi(i)},\, Y\big)
+```
+
+This is because the average of $`\log(\text{frequency})`$, taken over the same records, is minus an entropy.
+
+**Step 2.** By the definition of conditional mutual information:
+
+```math
+H\big(X_i \mid X_{\pi(i)},\, Y\big) = H(X_i \mid Y) - I\big(X_i; X_{\pi(i)} \mid Y\big)
+```
+
+**Step 3.** Put the second line into the first. The terms $`H(Y)`$ and $`H(X_i \mid Y)`$ are the same for every tree, so:
+
+```math
+\frac{1}{n}\log \text{likelihood} = \text{constant} + \sum_{\text{edges } (i,\, \pi(i))} I\big(X_i; X_{\pi(i)} \mid Y\big)
+```
+
+**Conclusion.** The best tree is the spanning tree with the largest total weight, where the weight of a pair is its conditional mutual information. Prim's algorithm finds it. The weight is the same in both directions, so the choice of root does not matter. ∎
+
+*Example.* Three inputs have weights A-B 0.30, B-C 0.20 and A-C 0.10. The possible trees have totals 0.50 (A-B, B-C), 0.40 (A-B, A-C) and 0.30 (B-C, A-C). The first wins, and it improves on naive Bayes by 0.50 nats per record.
+
+Two warnings:
+
+- Our records have gaps, and our tables are smoothed. Each weight uses the records in which both inputs were recorded, so the result above holds only approximately here.
+- Fitting the training inputs best is not the same as predicting the level best. The tree can lose to naive Bayes on new hospitals, which is why both are reported.
+
+### D3. Information gain is mutual information, and greedy can lose
+
+*In words:* the expected drop in uncertainty from [A5](#a5-choosing-the-next-question) can be computed from one small table, and it treats the question and the level symmetrically.
+
+Everything below is given what is already known. Write $`p(y, x)`$ for the joint probability of level $`y`$ and answer $`x`$.
+
+**Step 1.** The expected uncertainty after the answer is:
+
+```math
+\sum_x p(x)\, H(Y \mid X = x) = -\sum_{x,\,y} p(y, x) \log_2 \frac{p(y, x)}{p(x)}
+```
+
+**Step 2.** Subtract it from $`H(Y) = -\sum_{x,\,y} p(y,x) \log_2 p(y)`$:
+
+```math
+\text{gain} = \sum_{x,\,y} p(y, x) \log_2 \frac{p(y, x)}{p(y)\,p(x)} = I(Y; X)
+```
+
+**Step 3.** Splitting the logarithm gives the form used in the code: $`H(Y) + H(X) - H(Y, X)`$. ∎
+
+*Example.* Two levels and a yes/no answer have joint probabilities 0.4, 0.1, 0.1 and 0.4. Then $`H(Y) = H(X) = 1`$ bit and $`H(Y,X) = 1.722`$ bits, so the gain is 0.278 bits. Directly: after either answer the odds are 80 to 20, an entropy of 0.722 bits, and $`1 - 0.722 = 0.278`$.
+
+**Greedy need not be best over several questions.** Suppose A and B are two fair coins, and a visit is emergent exactly when they differ. A third question, C, agrees with the true level 75% of the time.
+
+| Asked | Information about the level |
+| --- | --- |
+| A alone, or B alone | 0 bits |
+| C alone | 0.189 bits |
+| C, then A or B (the greedy choice) | 0.189 bits |
+| A and B | 1 bit |
+
+Greedy starts with C because A and B look useless on their own, and after two questions it has 0.189 bits instead of 1. A fixed order built one item at a time has the same weakness. So the comparison in the real study is between two greedy methods. It says nothing about the best possible plan.
+
+### D4. Visits from one hospital are not independent
+
+*In words:* conformal prediction assumes that calibration and new patients could be shuffled without anyone noticing. Patients from different hospitals cannot.
+
+Hospitals differ in whom they see, in what they write down, and in how their nurses use the triage scale. Two visits to one hospital are therefore more alike than two visits to different hospitals. This has two effects.
+
+**The guarantee of Lemma 1 no longer strictly applies.** Suppose the new patient comes from a hospital that is not in the calibration set. Swapping that patient with a calibration patient changes the joint distribution, because the calibration patient has colleagues from the same hospital and the new one has none. What can be shuffled is whole hospitals. With many hospitals, average coverage should still be near the target, but there is no finite-sample promise.
+
+**Coverage varies more than the Beta law says.** Suppose each hospital contributes $`m`$ visits, and let ρ be the correlation between two visits of one hospital in whether their set contains the true level. The variance of an average over all visits is then larger than for independent visits by the factor
+
+```math
+1 + (m - 1)\,\rho
+```
+
+To see this, write the variance of a sum of $`m`$ visits as $`m`$ variances plus $`m(m-1)`$ covariances. Each covariance is ρ times the variance, so the total is $`m\,\big(1 + (m-1)\rho\big)`$ times one variance, against $`m`$ if they were independent. ∎
+
+*Example.* With 55 visits per hospital and ρ = 0.02, the factor is $`1 + 54 \times 0.02 = 2.08`$. The spread of coverage is $`\sqrt{2.08} = 1.44`$ times as wide, although a correlation of 0.02 looks negligible.
+
+Splitting by visit hides both effects, because every test patient then has colleagues in the training and calibration sets. We run both kinds of split to show the difference.
+
+---
+
 ## References
 
 - Vovk, V., Gammerman, A., and Shafer, G. (2005). *Algorithmic Learning in a Random World.* Springer.
@@ -412,4 +538,6 @@ A falling effective sample size is the early warning. Estimated weights add erro
 - Angelopoulos, A. N., Bates, S., Malik, J., and Jordan, M. I. (2021). Uncertainty sets for image classifiers using conformal prediction. *ICLR.*
 - Angelopoulos, A. N., Bates, S., Fisch, A., Lei, L., and Schuster, T. (2024). Conformal risk control. *ICLR.*
 - Lindley, D. V. (1956). On a measure of the information provided by an experiment. *Ann. Math. Statist.*, 27(4).
+- Chow, C. K., and Liu, C. N. (1968). Approximating discrete probability distributions with dependence trees. *IEEE Trans. Information Theory*, 14(3).
+- Friedman, N., Geiger, D., and Goldszmidt, M. (1997). Bayesian network classifiers. *Machine Learning*, 29.
 - Jordan, M. I., Ghahramani, Z., Jaakkola, T. S., and Saul, L. K. (1999). An introduction to variational methods for graphical models. *Machine Learning*, 37.
