@@ -94,3 +94,10 @@ def test_crc_controls_expected_risk():
 def test_crc_rejects_impossible_level():
     with pytest.raises(ValueError):
         cp.crc_threshold(np.full((5, 9), 1 / 9), np.zeros(5, int), .01)
+
+
+def test_mondrian_accepts_another_number_of_classes():
+    scores, labels = np.arange(60) / 60, np.arange(60) % 3
+    q = cp.mondrian_quantiles(scores, labels, .1, classes=3)
+    assert q.shape == (3,)
+    assert all(q[y] == cp.conformal_quantile(scores[labels == y], .1) for y in range(3))
