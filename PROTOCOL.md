@@ -171,4 +171,15 @@ Before writing this, we read the codebook and looked at counts in the whole file
 
 ## Changes since this was written
 
-None.
+**2026-12-25, approved as written.** The protocol was approved with no change to the inputs, groups, primary comparison or decision rule.
+
+**2026-12-25, details filled in before any model was fitted.** The text above left these open. Reason: the code needs one exact meaning for each.
+
+- Smoothing strength `a` is a pseudo-count added to every cell of every table, including the label shares. The estimate is (count + a) / (total + a × number of values). If two strengths tie on validation log loss, the smaller is used. The same rule applies to `C`.
+- In the sensitivity analysis, the extra value "not recorded" is added only to inputs that can be unrecorded. Age band, reason group and second reason never are, by the rules above.
+- After all 8 core questions, every order has asked the same items, so all orders must give identical results there. This is used as a check.
+- On the extended set, methods are followed for 8 questions, and "all items" uses all 28.
+- Macro-F1 gives a label with no true and no predicted visits an F1 of zero.
+- Random orders are drawn separately for each visit and split.
+- Splits by visit use 50, 10, 20 and 20% of the visits, with the same seeds. Only the safety layer is repeated on them, on the core set.
+- The worked example in `SUMMARY.md` uses the network from split 0 and an invented profile, not a visit from the file: aged 65-74, arrived by ambulance, respiratory symptoms.
