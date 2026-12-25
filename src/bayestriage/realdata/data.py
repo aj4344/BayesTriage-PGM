@@ -1,6 +1,6 @@
 """Load NHAMCS 2022 emergency visits and turn them into category codes.
 
-Every rule here is fixed in PROTOCOL.md. A value that was not recorded is coded -1. Nothing is filled in.
+Every rule here is fixed in docs/PROTOCOL.md. A value that was not recorded is coded -1. Nothing is filled in.
 The raw file is not in the repository; experiments/download_nhamcs.py fetches it.
 
 Labels are the triage level a nurse assigned, which is not the same as how urgent the visit really was.

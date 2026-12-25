@@ -3254,10 +3254,5 @@
   "theory_std": 0.0210611723991651,
   "ks_statistic": 0.03183194855326055,
   "ks_pvalue": 0.2574911856086025
- },
- "llm": {
-  "status": "not_run",
-  "patients": 60,
-  "policies": null
  }
 }

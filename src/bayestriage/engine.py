@@ -117,7 +117,7 @@ class DiagnosticEngine:
         """Structured family q(D) prod_k q(Z_k | D).
 
         For fixed d the inner problem is mean field over Z with optimum L_d, and the outer one is
-        Each condition d gets its own best bound L_d; then q(d) is proportional to exp(L_d). See THEORY.md, A4.
+        Each condition d gets its own best bound L_d; then q(d) is proportional to exp(L_d). See docs/THEORY.md, A4.
         """
         n = len(log_joint)
         per_d = self._prune(log_joint, observed).reshape(n * self.nd, *self.shape[1:])

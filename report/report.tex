@@ -25,7 +25,7 @@
 
 \title{\vspace{-2.2em}\Large\textbf{Which Triage Question Next? Bayesian Networks and Information Gain\\
 on Real Emergency Visits and Simulated Patients}}
-\author{BayesTriage-PGM Technical Report}
+\author{Abhijeet Joshi}
 \date{\vspace{-1em}}
 
 \begin{document}
@@ -49,9 +49,9 @@ rating a minor problem too high. A probabilistic model can suggest what to ask n
 explain and to check than a fixed list. It should earn that cost.
 
 We run two separate studies. The first uses real visits and learned probabilities, and compares EIG with fixed orders. Its inputs,
-primary comparison and decision rule were written down in \texttt{PROTOCOL.md} before any model was fitted. The second uses simulated
+primary comparison and decision rule were written down in \texttt{docs/PROTOCOL.md} before any model was fitted. The second uses simulated
 patients and a hand-written network. There the truth is known, so we can measure the error of approximate inference and the effect of
-wrong answers. The two have different questions, patients and labels, so we never compare their accuracies. Proofs are in \texttt{THEORY.md}.
+wrong answers. The two have different questions, patients and labels, so we never compare their accuracies. Proofs are in \texttt{docs/THEORY.md}.
 
 \section{Mathematical Formulation}
 \paragraph{Learned networks.} Let $Y$ be the triage level and $X_1,X_2,\dots$ the inputs. \emph{Naive Bayes} assumes the inputs are
@@ -122,7 +122,7 @@ call one better only if the middle 95\% of paired differences lies on one side o
 
 \paragraph{Simulated patients.} The probabilities follow textbook reasoning and were not fitted to data. In the \emph{matched} setting patients
 come from the network itself; in the \emph{misspecified} setting they come from a randomly perturbed copy. We use \res{cfg/seeds} seeds of
-\res{cfg/patients} patients. \res{llm/sentence}
+\res{cfg/patients} patients.
 
 \section{Empirical Results and Ablations}
 \subsection{Real visits}

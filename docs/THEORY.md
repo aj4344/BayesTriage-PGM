@@ -40,7 +40,7 @@ The source files are in `src/bayestriage`, and the tests are in `tests`.
 | α | The error rate we are willing to accept, for example 0.1 |
 | $`n`$ | Number of calibration patients |
 
-![The network](figures/fig0_network.png)
+![The network](../figures/fig0_network.png)
 
 ---
 

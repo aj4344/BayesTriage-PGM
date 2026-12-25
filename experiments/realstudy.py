@@ -1,4 +1,4 @@
-"""The study on real emergency visits. Everything here follows PROTOCOL.md.
+"""The study on real emergency visits. Everything here follows docs/PROTOCOL.md.
 
 Labels are the triage level a nurse assigned. Nothing below reads a test hospital before the network, its
 smoothing and the fixed order have been settled on the training and validation hospitals.
@@ -152,7 +152,7 @@ def run_split(seed: int) -> dict:
 
 
 def example() -> dict:
-    """The invented profile fixed in PROTOCOL.md, put to the network of split 0."""
+    """The invented profile fixed in docs/PROTOCOL.md, put to the network of split 0."""
     X, y, hospital = _data()
     Z, names, cards = table(X, "core", "missing_at_random")
     inf, _, _ = fit_best(Z, y, names, cards, split.by_hospital(hospital, 0), True)
@@ -190,7 +190,7 @@ def difference(a, b) -> dict:
 
 
 def verdict(d: dict) -> str:
-    """The decision rule of PROTOCOL.md."""
+    """The decision rule of docs/PROTOCOL.md."""
     if d["high"] < 0:
         return "information gain is better"
     return "the fixed order is better" if d["low"] > 0 else "no clear difference"

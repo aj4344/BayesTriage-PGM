@@ -3,7 +3,7 @@
 Scores are matrices ``s[i, y]`` (larger = label y conforms less). A label enters the prediction set
 when its score is at most the calibrated quantile. PGM posteriors take finitely many values, so
 scores can tie; ``lac_scores`` breaks ties with independent noise, which keeps validity and makes the
-Beta law of THEORY.md exact.
+Beta law of docs/THEORY.md exact.
 """
 
 from __future__ import annotations

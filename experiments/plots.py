@@ -15,8 +15,8 @@ from bayestriage.clinical import MECHANISMS
 INK, MUTED, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA = "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"
 POLICY = {"eig": ("EIG, diagnosis", BLUE), "eig_triage": ("EIG, triage level", ORANGE),
-          "checklist": ("Red-flag checklist", AQUA), "random": ("Random", YELLOW), "llm": ("LLM interviewer", MAGENTA)}
-MARK = {"eig": "o", "eig_triage": "s", "checklist": "^", "random": "D", "llm": "P"}
+          "checklist": ("Red-flag checklist", AQUA), "random": ("Random", YELLOW)}
+MARK = {"eig": "o", "eig_triage": "s", "checklist": "^", "random": "D"}
 
 plt.rcParams.update({
     "font.family": "sans-serif", "font.size": 8, "axes.titlesize": 8.5, "axes.labelsize": 8, "axes.titlelocation": "left",
@@ -243,20 +243,6 @@ def fig8_small_strata(s):
     return fig
 
 
-def fig9_llm_comparison(s):
-    """Drawn only when real transcripts exist."""
-    p, b = s["llm"]["policies"], s["config"]["budgets"]
-    fig, axes = plt.subplots(1, 2, figsize=(7, 2.5))
-    keys = [k for k in POLICY if k in p]
-    for k in keys:
-        axes[0].plot(p[k]["entropy_bits"], color=POLICY[k][1], marker=MARK[k], ms=5, mec="white", mew=.8, label=POLICY[k][0])
-        axes[1].plot(range(len(b)), np.array(p[k]["triage_accuracy"])[b], color=POLICY[k][1], marker=MARK[k], ms=5.5, mec="white", mew=.8)
-    axes[0].set(title=f"Posterior entropy, {s['llm']['patients']} shared patients", xlabel="Questions asked", ylabel="bits", ylim=(0, 3))
-    axes[1].set(title="Triage accuracy, same patients", xticks=range(len(b)), xticklabels=[f"{x} questions" for x in b], ylim=(.4, 1))
-    axes[0].legend(loc="lower left")
-    return fig
-
-
 REAL = {"information_gain": ("Information gain", ORANGE, "s"), "learned_order": ("Learned fixed order", BLUE, "o"),
         "clinical_order": ("Clinical fixed order", AQUA, "^"), "answer_entropy": ("Answer entropy", MAGENTA, "P"),
         "random_order": ("Random order", YELLOW, "D")}
@@ -329,8 +315,6 @@ def make_all(s, beta, out, real, noisy):
         figs[f.__name__] = lambda f=f: f(s)
     figs |= {"fig10_real_questions": lambda: fig10_real_questions(real), "fig11_real_safety": lambda: fig11_real_safety(real),
              "fig12_wrong_answers": lambda: fig12_wrong_answers(noisy)}
-    if s["llm"]["status"] == "run":
-        figs["fig9_llm_comparison"] = lambda: fig9_llm_comparison(s)
     for name, f in figs.items():
         fig = f()
         fig.savefig(out / f"{name}.pdf", metadata={"CreationDate": None})
