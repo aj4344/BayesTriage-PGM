@@ -134,7 +134,7 @@ def main():
     noisy = json.loads((RESULTS / "noise.json").read_text())
     real = json.loads((REAL / "summary.json").read_text())
     checked = json.loads((REAL / "data_checks.json").read_text())
-    plots.make_all(summary, np.loadtxt(RESULTS / "beta_law_coverage.csv", skiprows=1), ROOT / "figures", real)
+    plots.make_all(summary, np.loadtxt(RESULTS / "beta_law_coverage.csv", skiprows=1), ROOT / "figures", real, noisy)
     render.make_all(summary, noisy, real, checked, ROOT)
     if summary["llm"]["status"] == "not_run":
         print("LLM interviewer: NOT RUN (no transcripts). Use --llm with credentials to collect them.")
