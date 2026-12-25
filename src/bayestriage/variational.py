@@ -4,7 +4,7 @@ The unknown nodes are treated as independent: q(z) = q_1(z_1) * q_2(z_2) * ...
 
 We raise the evidence lower bound (ELBO), which is  average log p(x, z)  minus  average log q(z),
 with both averages taken under q. One factor is updated at a time: the new q_i(z_i) is proportional to
-exp(average of log p(x, z) over all the other factors). See THEORY.md, sections A2 and A3.
+exp(average of log p(x, z) over all the other factors). See docs/THEORY.md, sections A2 and A3.
 """
 
 from __future__ import annotations

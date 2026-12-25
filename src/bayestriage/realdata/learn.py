@@ -1,7 +1,7 @@
 """Learn the triage network from visit records: naive Bayes, or naive Bayes plus a tree (TAN).
 
 Records are integer codes with -1 for "not recorded". A table is counted only from the records in which
-everything it mentions was recorded. Nothing is filled in. The derivations are in THEORY.md, part D.
+everything it mentions was recorded. Nothing is filled in. The derivations are in docs/THEORY.md, part D.
 """
 
 from __future__ import annotations

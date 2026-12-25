@@ -1,7 +1,6 @@
 """Reproduce every result, figure and generated table.
 
-    python experiments/run_all.py            # everything; replays LLM transcripts if they exist
-    python experiments/run_all.py --llm      # also collect missing LLM transcripts (costs money)
+    python experiments/run_all.py            # everything
     python experiments/run_all.py --render   # figures and tables only, from the files in results/
 
 The study on real visits needs the CDC file (python experiments/download_nhamcs.py). Without it that study is
@@ -35,7 +34,6 @@ import safety
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
-TRANSCRIPTS = RESULTS / "llm_transcripts.jsonl"
 REAL = RESULTS / "real"
 
 
@@ -61,7 +59,7 @@ def paired(runs, world, metric, turn) -> dict:
             for k in runs[0][world] if k not in ("eig", "all_findings")}
 
 
-def compute(seeds: int, workers: int, client) -> dict:
+def compute(seeds: int, workers: int) -> dict:
     with ProcessPoolExecutor(workers) as pool:
         # Longest jobs first. Both maps are submitted before either is consumed.
         a, b = pool.map(benchmark.interview_seed, range(seeds)), pool.map(safety.world_run, range(seeds))
@@ -72,7 +70,6 @@ def compute(seeds: int, workers: int, client) -> dict:
     from scipy import stats as sps
     law = sps.beta(k, safety.N_BETA + 1 - k)
     np.savetxt(RESULTS / "beta_law_coverage.csv", beta, fmt="%.6f", header="coverage", comments="")
-    comparison = benchmark.llm_comparison(TRANSCRIPTS, client)
     return {
         "config": {"seeds": seeds, "patients_per_seed": benchmark.N_PATIENTS, "turns": benchmark.TURNS,
                    "budgets": benchmark.BUDGETS, "sigma_world": benchmark.SIGMA, "alpha": safety.ALPHA,
@@ -90,7 +87,6 @@ def compute(seeds: int, workers: int, client) -> dict:
         "beta_law": {"k": k, "n": safety.N_BETA, "empirical": stats(beta), "theory_mean": float(law.mean()),
                      "theory_std": float(law.std()), "ks_statistic": float(sps.kstest(beta, law.cdf).statistic),
                      "ks_pvalue": float(sps.kstest(beta, law.cdf).pvalue)},
-        "llm": {"status": "run" if comparison else "not_run", "patients": benchmark.N_LLM, "policies": comparison},
     }
 
 
@@ -116,17 +112,12 @@ def main():
     ap.add_argument("--seeds", type=int, default=10)
     ap.add_argument("--splits", type=int, default=realstudy.SPLITS, help="hospital splits of the real-visit study")
     ap.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1))
-    ap.add_argument("--llm", action="store_true", help="collect missing Claude transcripts (needs credentials)")
-    ap.add_argument("--render", action="store_true", help="rebuild figures and tables from summary.json only")
+    ap.add_argument("--render", action="store_true", help="rebuild figures and tables from the files in results/ only")
     args = ap.parse_args()
     RESULTS.mkdir(exist_ok=True)
     path, start = RESULTS / "summary.json", time.time()
     if not args.render:
-        client = None
-        if args.llm:
-            import anthropic
-            client = anthropic.Anthropic()
-        path.write_text(json.dumps(compute(args.seeds, args.workers, client), indent=1) + "\n")
+        path.write_text(json.dumps(compute(args.seeds, args.workers), indent=1) + "\n")
         print(f"wrote {path.relative_to(ROOT)} in {time.time() - start:.0f}s")
         (RESULTS / "noise.json").write_text(json.dumps(compute_noise(args.seeds, args.workers), indent=1) + "\n")
         compute_real(args.splits, args.workers)
@@ -136,8 +127,6 @@ def main():
     checked = json.loads((REAL / "data_checks.json").read_text())
     plots.make_all(summary, np.loadtxt(RESULTS / "beta_law_coverage.csv", skiprows=1), ROOT / "figures", real, noisy)
     render.make_all(summary, noisy, real, checked, ROOT)
-    if summary["llm"]["status"] == "not_run":
-        print("LLM interviewer: NOT RUN (no transcripts). Use --llm with credentials to collect them.")
 
 
 if __name__ == "__main__":

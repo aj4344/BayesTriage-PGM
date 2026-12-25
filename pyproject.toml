@@ -7,12 +7,10 @@ name = "bayestriage"
 version = "0.1.0"
 description = "Exact and variational inference, information-theoretic active questioning, and conformal risk control for emergency triage, on real visits and simulated patients"
 readme = "README.md"
+authors = [{ name = "Abhijeet Joshi" }]
 requires-python = ">=3.10"
 # pytest is a runtime dependency on purpose: `pip install -e .` followed by `pytest` must work.
 dependencies = ["numpy>=1.26", "scipy>=1.11", "matplotlib>=3.8", "pytest>=7", "pandas>=2.0", "scikit-learn>=1.3,<1.14"]
-
-[project.optional-dependencies]
-llm = ["anthropic>=1.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

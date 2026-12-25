@@ -183,3 +183,5 @@ Before writing this, we read the codebook and looked at counts in the whole file
 - Random orders are drawn separately for each visit and split.
 - Splits by visit use 50, 10, 20 and 20% of the visits, with the same seeds. Only the safety layer is repeated on them, on the core set.
 - The worked example in `SUMMARY.md` uses the network from split 0 and an invented profile, not a visit from the file: aged 65-74, arrived by ambulance, respiratory symptoms.
+
+**2026-12-25, after the results: file layout only.** This file and `THEORY.md` moved to `docs/`, and `SUMMARY.md` was removed. The worked example described above is still in `results/real/summary.json`, under `example`. No input, method, comparison or result changed.

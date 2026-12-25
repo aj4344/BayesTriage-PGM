@@ -10,5 +10,5 @@ report/*.blg
 report/*.log
 report/*.out
 
-# Raw CDC data: never committed (see PROTOCOL.md).
+# Raw CDC data: never committed (see docs/PROTOCOL.md).
 data/
