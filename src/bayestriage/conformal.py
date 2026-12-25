@@ -52,10 +52,10 @@ def conformal_quantile(scores: np.ndarray, alpha: float) -> float:
     return float("inf") if k > n else float(np.partition(scores, k - 1)[k - 1])
 
 
-def mondrian_quantiles(true_scores: np.ndarray, labels: np.ndarray, alpha) -> np.ndarray:
+def mondrian_quantiles(true_scores: np.ndarray, labels: np.ndarray, alpha, classes: int = K) -> np.ndarray:
     """One quantile per class. ``alpha`` is a scalar or one level per class."""
-    alpha = np.broadcast_to(alpha, K)
-    return np.array([conformal_quantile(true_scores[labels == y], alpha[y]) for y in range(K)])
+    alpha = np.broadcast_to(alpha, classes)
+    return np.array([conformal_quantile(true_scores[labels == y], alpha[y]) for y in range(classes)])
 
 
 def weighted_quantiles(scores: np.ndarray, w: np.ndarray, w_test: np.ndarray, alpha: float) -> np.ndarray:

@@ -257,12 +257,78 @@ def fig9_llm_comparison(s):
     return fig
 
 
-def make_all(s, beta, out):
+REAL = {"information_gain": ("Information gain", ORANGE, "s"), "learned_order": ("Learned fixed order", BLUE, "o"),
+        "clinical_order": ("Clinical fixed order", AQUA, "^"), "answer_entropy": ("Answer entropy", MAGENTA, "P"),
+        "random_order": ("Random order", YELLOW, "D")}
+
+
+def fig10_real_questions(real):
+    """Real visits, primary network. Bands are left out: splits differ far more than methods do (see the last panel)."""
+    fig, axes = plt.subplots(1, 3, figsize=(7, 2.7), width_ratios=(1, 1, 1.15))
+    block = real["blocks"]["core/missing_at_random"]
+    x = range(real["config"]["turns"] + 1)
+    for ax, metric, title in zip(axes, ("log_loss", "entropy_bits"), ("Log loss (lower is better)", "Model's own uncertainty (bits)")):
+        for k, (lab, color, mark) in REAL.items():
+            line(ax, x, block["tan"]["results"][k][metric], lab, color, mark, band=False)
+        ax.set(title=title, xlabel="Questions asked", xticks=list(x))
+    low = block["logistic"]["log_loss"]["mean"]
+    target(axes[0], low, "Logistic regression, all items", 0)
+    axes[0].set_ylim(low - .004)
+    ax, t = axes[2], real["config"]["primary_turn"]
+    others = [k for k in REAL if k != "information_gain"]
+    for dy, model, color, lab in ((-.13, "tan", INK, "Tree network"), (.13, "naive_bayes", "#9a9a9a", "Naive Bayes")):
+        for i, k in enumerate(others):
+            d = real["paired"][f"core/missing_at_random/{model}"][k]["log_loss"]
+            ax.plot([d["low"][t], d["high"][t]], [i + dy] * 2, color=color, lw=1.6, solid_capstyle="round")
+            ax.plot(d["mean"][t], i + dy, "o", color=color, ms=5, mec="white", mew=.8, label=lab if i == 0 else None)
+    ax.axvline(0, color=MUTED, lw=1.1, ls=(0, (5, 3)), zorder=1.5)
+    ax.set(title=f"Log loss gap, {t} questions", yticks=range(len(others)), ylim=(len(others) - .5, -.5),
+           yticklabels=[REAL[k][0].replace(" fixed", "\nfixed").replace("Answer ", "Answer\n").replace("Random ", "Random\n") for k in others],
+           xlabel="Information gain minus other")
+    ax.grid(axis="y", visible=False)
+    handles, labels = axes[0].get_legend_handles_labels()
+    more = ax.get_legend_handles_labels()
+    fig.legend(handles + more[0], labels + more[1], loc="outside lower center", ncol=4, columnspacing=1.2, handletextpad=.3, fontsize=7)
+    return fig
+
+
+def fig11_real_safety(real):
+    fig, axes = plt.subplots(1, 2, figsize=(7, 2.1), sharey=True)
+    levels = ("routine", "urgent", "emergent")
+    for ax, by, title in zip(axes, ("hospital", "visit"), ("New hospitals (split by hospital)", "Same hospitals (split by visit)")):
+        for dx, kind, color, mark, lab in ((-.1, "marginal", BLUE, "o", "One threshold"), (.1, "mondrian", ORANGE, "s", "One per level (Mondrian)")):
+            r = [real["safety"][by][f"information_gain@3/{kind}"][f"coverage_{v}"] for v in levels]
+            ax.errorbar(np.arange(3) + dx, [v["mean"] for v in r], yerr=[v["std"] for v in r], fmt=mark, color=color, ms=6,
+                        mec="white", mew=.8, elinewidth=1.4, label=lab)
+        target(ax, 1 - real["config"]["alpha"], "Target", 1.3)
+        ax.set(title=title, xticks=range(3), xticklabels=[v.capitalize() for v in levels], xlim=(-.4, 2.5), ylim=(.6, 1.03))
+        ax.grid(axis="x", visible=False)
+    axes[0].set_ylabel("Coverage")
+    axes[0].legend(loc="lower left")
+    return fig
+
+
+def fig12_wrong_answers(noisy):
+    fig, axes = plt.subplots(1, 2, figsize=(7, 2.1))
+    x = [100 * f for f in noisy["config"]["flip"]]
+    for ax, metric, title in zip(axes, ("triage_accuracy", "missed_emergent"),
+                                 ("Triage accuracy, 5 questions", "Emergent patients rated too low, 5 questions")):
+        for k in ("eig", "eig_triage", "checklist"):
+            r = [noisy["results"][str(f)][k][metric] for f in noisy["config"]["flip"]]
+            line(ax, x, {"mean": [v["mean"][5] for v in r], "std": [v["std"][5] for v in r]}, POLICY[k][0], POLICY[k][1], MARK[k])
+        ax.set(title=title, xlabel="Wrong answers (%)", xticks=x)
+    axes[0].legend(loc="lower left")
+    return fig
+
+
+def make_all(s, beta, out, real, noisy):
     out.mkdir(exist_ok=True)
     figs = {"fig0_network": fig0_network, "fig6_beta_coverage_law": lambda: fig6_beta_coverage_law(s, beta)}
     for f in (fig1_entropy_decay, fig2_class_conditional_coverage, fig3_kl_exact_vs_variational, fig4_covariate_shift_recovery,
               fig5_triage_accuracy, fig7_risk_control, fig8_small_strata):
         figs[f.__name__] = lambda f=f: f(s)
+    figs |= {"fig10_real_questions": lambda: fig10_real_questions(real), "fig11_real_safety": lambda: fig11_real_safety(real),
+             "fig12_wrong_answers": lambda: fig12_wrong_answers(noisy)}
     if s["llm"]["status"] == "run":
         figs["fig9_llm_comparison"] = lambda: fig9_llm_comparison(s)
     for name, f in figs.items():

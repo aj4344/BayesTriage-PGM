@@ -19,12 +19,12 @@
 \newtheorem{theorem}{Theorem}\newtheorem{proposition}[theorem]{Proposition}
 \DeclareMathOperator{\KL}{KL}\DeclareMathOperator{\Var}{Var}\DeclareMathOperator*{\argmax}{arg\,max}
 \newcommand{\E}{\mathbb{E}}\newcommand{\obs}{S_{\mathrm{obs}}}
-% Every number comes from results/summary.json. An unknown key stops the build.
+% Every number comes from the files in results/. An unknown key stops the build.
 \input{generated/macros.tex}
 \newcommand{\res}[1]{\ifcsname res@#1\endcsname\csname res@#1\endcsname\else\errmessage{unknown result key: #1}\fi}
 
-\title{\vspace{-2.2em}\Large\textbf{Information-Theoretic Questioning with Exact and Variational Inference\\
-and Conformal Risk Control for Simulated Triage}}
+\title{\vspace{-2.2em}\Large\textbf{Which Triage Question Next? Bayesian Networks and Information Gain\\
+on Real Emergency Visits and Simulated Patients}}
 \author{BayesTriage-PGM Technical Report}
 \date{\vspace{-1em}}
 
@@ -32,46 +32,116 @@ and Conformal Risk Control for Simulated Triage}}
 \maketitle
 
 \begin{abstract}
-\noindent A triage interviewer has a few questions in which to decide how urgently a patient needs care. We model the interview as
-inference in a 36-node Bayesian network and choose each question by expected information gain (EIG). We compare exact
-inference with mean-field and structured variational inference, and wrap the posterior in conformal prediction and conformal risk
-control. On simulated patients, EIG reaches \res{matched/eig/acc/5} triage accuracy after five questions, against
-\res{matched/random/acc/5} for random questions; information about the triage level instead of the diagnosis reaches
-\res{matched/eig_triage/acc/5}. Mean field is overconfident, and a structured family removes almost all of its error. Under model
-misspecification, a pooled conformal quantile attains its marginal target but covers aortic dissection only
-\res{cp/lac/ad} of the time; per-class quantiles raise this to \res{cp/mondrian/ad}. All patients are synthetic, so these
-results concern the methods and not clinical performance.
+\noindent Expected information gain (EIG) picks the next question separately for each patient. We ask whether this beats one good fixed
+order. On \res{real/n} adult emergency visits to \res{real/hospitals} US hospitals, with Bayesian networks learned from records and tested on
+hospitals they have not seen, we find no clear difference: after three questions the log loss of EIG minus that of a learned fixed order is
+\res{real/primary}, and the middle 95\% of \res{real/splits} splits runs from \res{real/primary/range}. More questions made the main
+network more confident but not more accurate, and logistic regression predicted better. On simulated patients, where the network is
+right by construction, EIG clearly helps: \res{matched/eig/acc/5} triage accuracy after five questions, against \res{matched/random/acc/5} for
+random questions. A conformal layer meets its average target on real visits, yet covers only
+\res{real/cp/hospital/information_gain@3/marginal/emergent_pct}\% of emergent patients until it is calibrated for each level. The real labels are
+nurse decisions, and nothing here is validated for clinical use.
 \end{abstract}
 
 \section{Introduction and Clinical Motivation}
-Chest pain and breathlessness have causes that range from muscle strain to aortic dissection. A triage interviewer must separate
-them quickly, and the two kinds of error are not equal: sending a dissection home is far worse than over-investigating reflux.
-This raises three questions. Which question should be asked next? How much accuracy is lost when the posterior is
-approximated? And what can be promised when the model is wrong?
+A triage nurse must decide how urgent a case is after a few questions and measurements. Rating an emergency too low is far worse than
+rating a minor problem too high. A probabilistic model can suggest what to ask next, but a method that adapts to each patient is harder to
+explain and to check than a fixed list. It should earn that cost.
 
-We study them together in a controlled simulation. The contributions are: (i) an active-questioning benchmark with exact
-posteriors, comparing six policies at budgets of 3, 5 and 7 questions; (ii) a measurement of the error of mean-field and structured
-variational inference against the exact posterior; and (iii) a conformal layer with per-class coverage, covariate-shift
-weighting and control of under-triage risk, together with experiments that show where each guarantee stops. Proofs are in
-\texttt{THEORY.md}.
+We run two separate studies. The first uses real visits and learned probabilities, and compares EIG with fixed orders. Its inputs,
+primary comparison and decision rule were written down in \texttt{PROTOCOL.md} before any model was fitted. The second uses simulated
+patients and a hand-written network. There the truth is known, so we can measure the error of approximate inference and the effect of
+wrong answers. The two have different questions, patients and labels, so we never compare their accuracies. Proofs are in \texttt{THEORY.md}.
 
 \section{Mathematical Formulation}
-\paragraph{Network.} Six risk factors point to the condition $D$, which takes nine values. Each value has a triage level: routine, urgent
-or emergent. The condition drives five hidden yes/no mechanisms $Z$, such as infection. Together they produce 24 yes/no findings $S_j$,
-each a \emph{noisy-OR}: a finding is absent only if every cause fails to produce it. We compute exact posteriors by variable elimination.
+\paragraph{Learned networks.} Let $Y$ be the triage level and $X_1,X_2,\dots$ the inputs. \emph{Naive Bayes} assumes the inputs are
+unrelated once $Y$ is known. The \emph{tree-augmented} network \citep{friedman1997} also lets each input depend on one other input. Its tree
+has the largest total conditional mutual information $I(X_i;X_j\,|\,Y)$ over training visits, which maximises the training likelihood
+for complete records \citep{chow1968}. If a value was seen $n_v$ times out of $n$, and there are $m$ values, its probability is estimated as
+\begin{equation}
+(n_v+a)\,/\,(n+ma),
+\end{equation}
+the posterior mean under a symmetric Dirichlet prior of strength $a$.
+
+\paragraph{Hand-written network.} Six risk factors point to a condition $D$ with nine values, each with a triage level. The condition drives
+five hidden yes/no mechanisms $Z$, and together they produce 24 yes/no findings. Each finding is a \emph{noisy-OR}: it is absent only if
+every cause fails to produce it.
+
+\paragraph{Choosing a question.} Let $\obs$ be everything known so far. EIG asks the question with the largest expected drop in entropy,
+\begin{equation}
+j^\star=\argmax_j\Bigl[H(Y\,|\,\obs)-\E_{S_j}\,H(Y\,|\,\obs,S_j)\Bigr],
+\end{equation}
+which equals the mutual information between the answer and $Y$ \citep{lindley1956}. In the simulation the target can also be $D$. The rule is
+greedy, so it need not be best over several questions. Posteriors are exact, computed by variable elimination or by an equivalent fast method.
 
 \paragraph{Variational inference.} Call the evidence $x$ and the unknowns $z$. For any approximation $q(z)$, the evidence lower bound is
 \begin{equation}
 \mathcal L(q)=\E_{q(z)}[\log p(x,z)]-\E_{q(z)}[\log q(z)].
 \end{equation}
-It falls short of $\log p(x)$ by exactly the KL divergence from $q$ to the true posterior, so raising it improves $q$. \emph{Mean field}
-assumes all unknowns are independent and improves one factor at a time, setting
-$q_i(z_i)\propto\exp\bigl(\E[\log p(x,z)]\bigr)$, averaged over all the other factors. The \emph{structured} version keeps the link between $D$ and each mechanism,
-$q(d)\prod_kq(z_k\,|\,d)$. Unasked findings are removed first: exact inference is unaffected, but keeping them loosens the bound.
+It falls short of $\log p(x)$ by exactly the KL divergence from $q$ to the true posterior. \emph{Mean field} assumes all unknowns are
+independent. The \emph{structured} version keeps the link between $D$ and each mechanism, $q(d)\prod_kq(z_k\,|\,d)$.
+
+\paragraph{Safety layer.} Score each of $n$ calibration patients by one minus the probability given to their true label
+\citep[LAC;][]{sadinle2019}. The threshold is the $k$-th smallest score, with $k=\lceil(n+1)(1-\alpha)\rceil$, and the prediction set
+holds every label scoring at most that. If patients are exchangeable, the set contains the true label with probability at least $1-\alpha$
+\citep{vovk2005}, and for continuous scores its coverage over calibration sets follows a $\mathrm{Beta}(k,n{+}1{-}k)$ law \citep{vovk2012}.
+\emph{Mondrian} calibration uses one threshold per label. APS \citep{romano2020}, RAPS \citep{angelopoulos2021}, weighting for a changed
+patient mix \citep{tibshirani2019} and conformal risk control \citep{angelopoulos2024} are also implemented. Risk control keeps the expected
+under-triage loss, the number of levels too low divided by two, at most $\alpha$.
 
 \begin{table*}[t]
 \centering\small
-\caption{Question policies. Entropy is that of the exact posterior on the condition. The first four result columns use the matched
+\caption{Real visits after three questions, tree network, mean $\pm$ std over \res{real/splits} hospital splits. The label is the triage level a
+nurse assigned. ``Too low'': share of emergent patients rated below emergent.}\label{tab:real}
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccc}
+\toprule
+& Log loss & Macro-F1 & Accuracy & Too low & Calib. error & Entropy (bits)\\
+\midrule
+\input{generated/real_questions.tex}
+\end{tabular}
+\end{table*}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig10_real_questions.pdf}
+\caption{Real visits. Left and middle: tree network, mean over splits. Right: paired difference in log loss, mean and middle 95\% of splits;
+left of zero favours information gain.}\label{fig:real}
+\end{figure*}
+
+\section{Experimental Setup and Datasets}
+\paragraph{Real visits.} We use the NHAMCS 2022 emergency department file \citep{nhamcs2022}. Of \res{real/all} visits we keep adults with a
+nurse-assigned triage level: \res{real/n/routine} routine (levels 4 and 5), \res{real/n/urgent} urgent (3) and \res{real/n/emergent} emergent (1
+and 2). Age band, ambulance arrival and reason for visit are known at the start. The eight items to choose from are breathing rate, oxygen
+saturation, systolic pressure, pulse, temperature, pain score, a visit in the last 72 hours and a second complaint. Vital signs use the
+NEWS2 bands \citep{rcp2017}. An unrecorded item uses up a turn and leaves the posterior unchanged, which assumes values are missing at random.
+
+\paragraph{Splits and decision rule.} Hospitals are split into training (50\%), validation (10\%), calibration (20\%) and test (20\%),
+\res{real/splits} times. Validation hospitals set only the smoothing. The learned fixed order adds, one at a time, the item that lowers
+training log loss the most. The primary comparison is log loss after three questions, EIG minus the learned order, with the tree network. We
+call one better only if the middle 95\% of paired differences lies on one side of zero.
+
+\paragraph{Simulated patients.} The probabilities follow textbook reasoning and were not fitted to data. In the \emph{matched} setting patients
+come from the network itself; in the \emph{misspecified} setting they come from a randomly perturbed copy. We use \res{cfg/seeds} seeds of
+\res{cfg/patients} patients. \res{llm/sentence}
+
+\section{Empirical Results and Ablations}
+\subsection{Real visits}
+\paragraph{Main question.} There is \res{real/verdict} between EIG and the learned fixed order (Table~\ref{tab:real},
+Figure~\ref{fig:real}). The mean difference is \res{real/primary}, with a range of \res{real/primary/range}, and EIG has the lower loss in
+\res{real/primary/pct}\% of splits. The range also includes zero with naive Bayes, with 20 medical-history items added, and with ``not recorded''
+treated as an answer. With the tree network EIG does not clearly beat a random order either.
+
+\paragraph{Confident is not correct.} From zero to eight questions the tree network's entropy falls from \res{real/tan/information_gain/entropy_bits/0} to
+\res{real/tan/information_gain/entropy_bits/8} bits, but its log loss rises from \res{real/tan/information_gain/log_loss/0} to
+\res{real/tan/information_gain/log_loss/8} and its calibration error from \res{real/tan/information_gain/calibration_error/0} to
+\res{real/tan/information_gain/calibration_error/8}. Simpler models do better with all items: naive Bayes reaches
+\res{real/naive_bayes/information_gain/log_loss/8} and logistic regression \res{real/logistic/log_loss}. All of them beat the
+majority class (\res{real/majority/log_loss}), but picking the most probable level still rates
+\res{real/missed_pct}\% of emergent patients too low after three questions.
+
+\begin{table*}[t]
+\centering\small
+\caption{Simulated patients. Entropy is that of the exact posterior on the condition. The first four result columns use the matched
 setting.}\label{tab:policies}
 \begin{tabular}{lccccc}
 \toprule
@@ -84,148 +154,59 @@ Policy & 5 questions & 3 questions & 5 questions & 7 questions & 5 questions\\
 \end{table*}
 \begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth]{fig1_entropy_decay.pdf}
-\caption{Posterior entropy per question (band: $\pm1$ std over seeds).}\label{fig:policies}
+\includegraphics[width=\textwidth]{fig12_wrong_answers.pdf}
+\caption{Simulated patients who give wrong answers (band: $\pm1$ std over seeds).}\label{fig:noise}
 \end{figure*}
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{fig5_triage_accuracy.pdf}
-\caption{Triage accuracy at budgets of 3, 5 and 7 questions (bars: $\pm1$ std over seeds).}\label{fig:acc}
-\end{figure*}
-\paragraph{Active questioning.} Let $\obs$ be everything known so far. The next question is the one with the largest expected information gain,
-\begin{equation}
-j^\star=\argmax_j\Bigl[H(D\,|\,\obs)-\E_{S_j}\,H(D\,|\,\obs,S_j)\Bigr],
-\end{equation}
-that is, uncertainty now minus the expected uncertainty after the answer \citep{lindley1956}. We also test the same rule with the triage
-level in place of $D$.
+\subsection{Simulated patients}
+\paragraph{Questioning.} EIG on the diagnosis lowers entropy fastest, but EIG on the triage level triages better at every budget
+(Table~\ref{tab:policies}). Adapting to the answers explains only a small part of the gain over random questions: a static script built from
+average EIG is \res{diff/static_eig/5/pm} behind after five questions.
 
-\paragraph{Conformal prediction.} Each of $n$ calibration patients gets a score for their true condition; a higher score means a worse fit.
-The threshold $\hat q$ is the $k$-th smallest score, where
-$k=\lceil(n+1)(1-\alpha)\rceil$.
-The prediction set holds every condition scoring at most $\hat q$. If calibration and new patients are exchangeable, it contains the true
-condition with probability at least $1-\alpha$ \citep{vovk2005}.
+\paragraph{Wrong answers.} When 20\% of answers are wrong, accuracy after five questions falls from \res{noise/0.0/eig/acc} to \res{noise/0.2/eig/acc}
+for EIG on the diagnosis and from \res{noise/0.0/checklist/acc} to \res{noise/0.2/checklist/acc} for the fixed checklist
+(Figure~\ref{fig:noise}). EIG stays more accurate, yet at that error rate it rates \res{noise/0.2/eig/missed_pct}\% of emergent patients too low, against
+\res{noise/0.2/checklist/missed_pct}\% for the checklist.
 
-\begin{proposition}[\citealp{vovk2012}]\label{prop:beta}
-If scores are independent draws from a continuous distribution and $k\le n$, the coverage from one calibration set follows
-$\mathrm{Beta}(k,\,n+1-k)$.
-\end{proposition}
-\noindent\emph{Proof.} Let $F$ be the distribution function of a score. The coverage is $F(\hat q)$. The values $F(V_i)$ are independent and
-uniform, so $F(\hat q)$ is the $k$-th smallest of $n$ uniform numbers.\hfill$\square$
-
-\smallskip
-We use the score $1-p(\text{condition}\,|\,\text{interview})$ \citep[LAC;][]{sadinle2019}, and also APS \citep{romano2020} and RAPS
-\citep{angelopoulos2021}. \emph{Mondrian} calibration takes a separate threshold for each condition, so the target holds for each one.
-It needs at least $\lceil1/\alpha\rceil-1$ patients of that condition. When the patient mix changes, calibration patients are reweighted by
-how much more common they are in the new population \citep{tibshirani2019}. The spread of coverage then behaves as if there were only
-\begin{equation}
-n_{\mathrm{eff}}=\Bigl(\sum_iw_i\Bigr)^{2}\Big/\sum_iw_i^{2}
-\end{equation}
-patients, provided the weights are unrelated to the errors.
-
-\paragraph{Risk control.} A setting $\lambda\in[0,1]$ keeps every condition with probability at least $1-\lambda$, plus the most probable
-one, and triages at the most urgent of them. The loss $L(\lambda)$ is the number of levels too low, divided by two. A larger $\lambda$ keeps
-more conditions, so the loss never increases. We choose the smallest $\lambda$ whose calibration risk $\hat R(\lambda)$ satisfies
-\begin{equation}
-\frac{n}{n+1}\,\hat R(\lambda)+\frac{1}{n+1}\le\alpha,
-\end{equation}
-which keeps the expected under-triage loss of a new patient at most $\alpha$ \citep{angelopoulos2024}.
-
-\section{Experimental Setup and Datasets}
-\paragraph{Data.} All patients are simulated. The network's probabilities are author-specified: effect directions follow
-textbook reasoning, but no value was fitted to data. In the \emph{matched} setting patients come from the inference model itself.
-In the \emph{misspecified} setting each non-root conditional probability is multiplied by $\exp(0.5\,\varepsilon)$,
-$\varepsilon\sim\mathcal N(0,1)$, and renormalised, with a new world for each seed. The conformal experiments use only the misspecified setting.
-
-\paragraph{Policies.} EIG on the diagnosis; EIG on the triage level; a static script that greedily maximises average EIG; maximum answer
-entropy, which ignores $D$; a fixed red-flag checklist; and random questions. Evidence is always scored by the exact posterior, so
-policies differ only in what they ask. \res{llm/sentence}
+\paragraph{Exact versus variational.} After five questions the KL divergence between the mean-field and exact posteriors of the condition is
+\res{mean_field/klqp/5/pm} bits. Mean field is overconfident: its entropy is \res{mean_field/H/5} bits instead of \res{matched/eig/H/5}. The structured
+version cuts the divergence to \res{structured/klqp/5} bits (Figure~\ref{fig:kl}).
 
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{fig3_kl_exact_vs_variational.pdf}
-\caption{Exact against variational inference on the same EIG transcripts.}\label{fig:kl}
+\caption{Simulated patients. Exact against variational inference on the same EIG transcripts.}\label{fig:kl}
 \end{figure*}
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{fig2_class_conditional_coverage.pdf}
-\caption{Coverage by true condition (bars: $\pm1$ std).}\label{fig:class}
-\end{figure}
 \begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth]{fig7_risk_control.pdf}
-\caption{Conformal risk control (bars: $\pm1$ std). Hollow marks: acting on the most probable condition.}\label{fig:crc}
+\includegraphics[width=\textwidth]{fig11_real_safety.pdf}
+\caption{Real visits. Coverage of 90\% prediction sets by nurse-assigned level, after three questions (bars: $\pm1$ std over splits).}\label{fig:safety}
 \end{figure*}
-\paragraph{Protocol.} The interview benchmark uses \res{cfg/seeds} seeds of \res{cfg/patients} patients each, and all policies see the same
-patients. Conformal experiments use $\alpha=0.1$, five EIG questions, and \res{cfg/draws} disjoint calibration sets of
-$n=\res{cfg/ncal}$ across \res{cfg/seeds} worlds. We report mean $\pm$ standard deviation over seeds or calibration sets.
+\subsection{Safety layer}
+\paragraph{Real visits.} One shared threshold covers \res{real/cp/hospital/information_gain@3/marginal/coverage/pm} of visits but only
+\res{real/cp/hospital/information_gain@3/marginal/coverage_emergent/pm} of emergent ones (Figure~\ref{fig:safety}). Mondrian calibration gives
+\res{real/cp/hospital/information_gain@3/mondrian/coverage_emergent/pm}, with sets of \res{real/cp/hospital/information_gain@3/mondrian/size} of the 3
+levels, which is safe but says little. Splitting by visit instead of hospital hardly moves the average, but it makes coverage of
+emergent patients look steadier than it is (std \res{real/cp/visit/information_gain@3/marginal/sd_emergent} instead of
+\res{real/cp/hospital/information_gain@3/marginal/sd_emergent}).
 
-\begin{table}[t]
-\centering\small
-\caption{Prediction sets, target coverage 0.90, misspecified model. ``AD'': coverage of aortic dissection. Tiered levels are
-$\alpha_y=0.2,0.1,0.05$ for routine, urgent and emergent conditions, so its marginal target is lower.}\label{tab:methods}
-\setlength{\tabcolsep}{3.2pt}
-\resizebox{\columnwidth}{!}{%
-\begin{tabular}{lccc}
-\toprule
-Method & Marginal & AD & Set size\\
-\midrule
-\input{generated/methods.tex}
-\end{tabular}}
-\end{table}
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{fig4_covariate_shift_recovery.pdf}
-\caption{Covariate shift towards older, immobilised patients. Left: coverage (band: $\pm1$ std, unweighted). Right: its spread against two predictions.}\label{fig:shift}
-\end{figure*}
-
-\section{Empirical Results and Ablations}
-\paragraph{Questioning.} EIG lowers entropy fastest (Figures~\ref{fig:policies} and~\ref{fig:acc}, Table~\ref{tab:policies}). After five questions it leaves
-\res{matched/eig/H/5} bits, against \res{matched/random/H/5} for random questions, and its triage accuracy is higher by
-\res{diff/random/5/pm} on the same patients. Adapting to the answers accounts for only a small part of this: the static EIG script is
-\res{diff/static_eig/5/pm} behind. The best policy for \emph{triage} is not the best for entropy. EIG on the triage level beats EIG
-on the diagnosis at every budget (\res{matched/eig_triage/acc/3} against \res{matched/eig/acc/3} after three questions), although it
-leaves more entropy. Misspecification lowers accuracy but, at five questions, keeps the order of these policies.
-
-\paragraph{Exact versus variational.} Mean field agrees with the exact posterior before any question and then drifts away
-(Figure~\ref{fig:kl}). After five questions the KL divergence from the exact posterior of the condition is \res{mean_field/klqp/5/pm} bits. The error is
-one-sided: its entropy is \res{mean_field/H/5} bits instead of \res{matched/eig/H/5}, and its confidence exceeds its accuracy by
-\res{mean_field/over/5/pm}. The structured family reduces the KL divergence to \res{structured/klqp/5} bits, so what mean field loses is the
-dependence between $D$ and $Z$. Pruning also matters: without it the mean shortfall of the bound grows from \res{gap/pruned} to
-\res{gap/unpruned} bits. Choosing questions with mean-field posteriors costs accuracy as well (\res{mfpolicy/eig_mean_field/acc/5}
-against \res{mfpolicy/eig/acc/5} after five questions).
-
-\paragraph{Class-conditional coverage.} Every split method meets its marginal target, yet the pooled quantile covers aortic dissection
-\res{cp/lac/ad/pm} and pulmonary embolism \res{cp/lac/pe/pm} of the time (Table~\ref{tab:methods}, Figure~\ref{fig:class}). APS and
-RAPS do not solve this. Mondrian calibration does, and mean set size rises from \res{cp/lac/size} to \res{cp/mondrian/size} labels.
-
-\paragraph{Beta law.} Over \res{cfg/betasets} disjoint calibration sets of size \res{cfg/nbeta}, coverage has mean \res{beta/mean} and standard deviation
-\res{beta/sd}. Proposition~\ref{prop:beta} predicts $\mathrm{Beta}(\res{beta/k},\res{beta/b})$, with \res{beta/tmean} and
-\res{beta/tsd}. A Kolmogorov--Smirnov test detects no discrepancy ($p=\res{beta/p}$).
-
-\paragraph{Under-triage.} Acting on the most probable condition under-triages \res{crc/argmax/missed_pct}\% of emergent patients. Risk
-control at $\alpha=0.02$ holds the loss at \res{crc/0.02/under/pm} and lowers that share to \res{crc/0.02/missed_pct}\%
-(Figure~\ref{fig:crc}). The price is over-triage, whose loss rises from \res{crc/argmax/over} to \res{crc/0.02/over}.
-
-\paragraph{Covariate shift.} We move the population towards older and recently immobilised patients (Figure~\ref{fig:shift}). The effect is
-modest: at full shift, unweighted coverage falls to \res{shift/1.0/unweighted/pm}, and weighting restores it to
-\res{shift/1.0/oracle/pm} with the true ratio and \res{shift/1.0/estimated/pm} with an estimated one. The main cost is variance.
-$n_{\mathrm{eff}}$ falls from \res{cfg/ncal} to \res{shift/1.0/neff}, and the standard deviation of coverage is \res{shift/1.0/sd}, where
-Kish's formula predicts \res{shift/1.0/kish}.
+\paragraph{Simulated patients.} The same pattern appears: one threshold covers aortic dissection \res{cp/lac/ad/pm} of the time and Mondrian
+calibration \res{cp/mondrian/ad/pm}. Risk control at $\alpha=0.02$ holds the under-triage loss at \res{crc/0.02/under/pm}, but
+\res{crc/0.02/missed_emergent/pm} of emergent patients are still rated too low, against \res{crc/argmax/missed_emergent} without it. The
+loss is an average over all patients, so it looks far smaller than the share of emergencies missed.
 
 \section{Limitations and Failure Modes}
-\paragraph{Concept drift.} If the chance of each condition for a given interview changes after calibration, exchangeability fails and weighting cannot help. Perturbing the world again at
-log-scales 0.5, 1 and 2 lowers coverage to \res{drift/0.5}, \res{drift/1.0} and \res{drift/2.0}. The drop is invisible without new labels.
-\paragraph{Support mismatch.} If calibration contains nobody aged 65 or over, the density ratio is infinite for most of the target.
-Honest infinite weights keep coverage at \res{support/infinite} with \res{support/size_infinite} of 9 labels per set, which is
-valid but useless. Clipping the weights gives \res{support/clipped} here, but without any guarantee.
-\paragraph{Small strata.} With $n=200$ there are \res{small/200/ny} dissections on average, fewer than the nine needed at $\alpha=0.1$, so
-dissection enters every set and mean size is \res{small/200/size}. At $n=1{,}000$ this still happens in \res{small/1000/inf_pct}\% of draws.
-\paragraph{Rare dangers.} EIG asks little about conditions with low prior mass. After three EIG questions the pooled sets cover dissection only
-\res{adcov/eig@3} of the time, against \res{adcov/checklist@3} for the checklist, although EIG has smaller sets and higher
-accuracy on average.
-\paragraph{Scope.} Patients are synthetic, answer truthfully and have exactly one condition. Coverage and risk are averages over patients and
-calibration sets, not statements about an individual. EIG is greedy, and we claim no optimality over several turns. Nothing here
-supports clinical use.
+\paragraph{Real visits.} Labels are nurse decisions, not outcomes. Results are unweighted, so they are not national estimates. Records were
+collected after the visit, and no live interview took place. Answers exist only for what staff chose to record: the pain score is missing for
+\res{real/pain_missing}\% of the sample. The learned order can take into account which items often go unrecorded, and EIG cannot. Visits to one
+hospital are not independent, so the conformal guarantee does not strictly hold for new hospitals.
+\paragraph{Simulated patients.} The probabilities are hand-written, and every patient has exactly one condition. EIG asks little about rare
+dangers: after three questions the pooled sets cover dissection only \res{adcov/eig@3} of the time, against \res{adcov/checklist@3} for the checklist.
+\paragraph{When the guarantees fail.} If the link between answers and conditions changes after calibration, weighting cannot help: perturbing
+the simulated world again at log-scales 0.5, 1 and 2 lowers coverage to \res{drift/0.5}, \res{drift/1.0} and \res{drift/2.0}. If the new population contains
+patients unlike any in calibration, valid sets become useless (\res{support/size_infinite} of 9 labels). With few patients of a rare
+condition, that condition enters every set.
+\paragraph{Simpler methods.} A fixed order ties with EIG on real visits, simpler models predict better than the tree network, and in the
+simulation the checklist misses fewer emergencies after five questions. Nothing here is validated for clinical use.
 
 \small
 \begin{thebibliography}{99}
@@ -234,8 +215,15 @@ supports clinical use.
 classifiers using conformal prediction. \emph{ICLR}, 2021.
 \bibitem[Angelopoulos et~al.(2024)]{angelopoulos2024} A.~N. Angelopoulos, S.~Bates, A.~Fisch, L.~Lei, and T.~Schuster. Conformal risk control.
 \emph{ICLR}, 2024.
+\bibitem[Chow and Liu(1968)]{chow1968} C.~K. Chow and C.~N. Liu. Approximating discrete probability distributions with dependence trees.
+\emph{IEEE Trans. Inf. Theory}, 14(3):462--467, 1968.
+\bibitem[Friedman et~al.(1997)]{friedman1997} N.~Friedman, D.~Geiger, and M.~Goldszmidt. Bayesian network classifiers. \emph{Machine
+Learning}, 29:131--163, 1997.
 \bibitem[Lindley(1956)]{lindley1956} D.~V. Lindley. On a measure of the information provided by an experiment. \emph{Ann. Math. Statist.},
 27(4):986--1005, 1956.
+\bibitem[NCHS(2022)]{nhamcs2022} National Center for Health Statistics. \emph{National Hospital Ambulatory Medical Care Survey: 2022
+emergency department public-use file}. CDC, 2022.
+\bibitem[RCP(2017)]{rcp2017} Royal College of Physicians. \emph{National Early Warning Score (NEWS) 2}. London, 2017.
 \bibitem[Romano et~al.(2020)]{romano2020} Y.~Romano, M.~Sesia, and E.~J. Cand\`es. Classification with valid and adaptive coverage.
 \emph{NeurIPS}, 2020.
 \bibitem[Sadinle et~al.(2019)]{sadinle2019} M.~Sadinle, J.~Lei, and L.~Wasserman. Least ambiguous set-valued classifiers with bounded error
